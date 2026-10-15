@@ -17,6 +17,39 @@ namespace MbMultiplayer
         {
             base.OnBeforeInitialModuleScreenSetAsRoot();
             ModLog.Show("MbMultiplayer v0.0.1 loaded");
+            if (!LoopbackNetworkSpike.IsEnabled)
+            {
+                LoopbackNetworkSpike.TryStart();
+            }
+        }
+
+        // MBMP_QUIT_AFTER=seconds: graceful exit for automated test runs. Killing the process makes
+        // the next launch stop at the "Safe Mode" prompt.
+        private static readonly float QuitAfterSeconds =
+            float.TryParse(System.Environment.GetEnvironmentVariable("MBMP_QUIT_AFTER"), out float s) ? s : -1f;
+        private float _runSeconds;
+        private bool _quitRequested;
+
+        protected override void OnApplicationTick(float dt)
+        {
+            base.OnApplicationTick(dt);
+            _runSeconds += dt;
+            if (QuitAfterSeconds > 0 && !_quitRequested && _runSeconds >= QuitAfterSeconds)
+            {
+                _quitRequested = true;
+                ModLog.Info($"MBMP_QUIT_AFTER reached ({QuitAfterSeconds}s), quitting");
+                TaleWorlds.Engine.Utilities.QuitGame();
+            }
+            DevAutomation.Tick();
+            LoopbackNetworkSpike.Tick();
+            NativeNetworkSpike.Tick(dt);
+        }
+
+        protected override void OnSubModuleUnloaded()
+        {
+            LoopbackNetworkSpike.Stop();
+            NativeNetworkSpike.Stop();
+            base.OnSubModuleUnloaded();
         }
 
         protected override void OnGameStart(Game game, IGameStarter gameStarterObject)

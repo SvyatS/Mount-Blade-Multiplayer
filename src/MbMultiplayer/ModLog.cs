@@ -5,7 +5,7 @@ using TaleWorlds.Library;
 namespace MbMultiplayer
 {
     /// <summary>
-    /// Minimal file logger: Documents\Mount and Blade II Bannerlord\Logs\MbMultiplayer\mbmp-yyyyMMdd-HHmmss.log.
+    /// Minimal file logger: Documents\Mount and Blade II Bannerlord\Logs\MbMultiplayer\mbmp-yyyyMMdd-HHmmss-pid.log.
     /// </summary>
     internal static class ModLog
     {
@@ -22,7 +22,8 @@ namespace MbMultiplayer
                         Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
                         "Mount and Blade II Bannerlord", "Logs", "MbMultiplayer");
                     Directory.CreateDirectory(dir);
-                    _path = Path.Combine(dir, $"mbmp-{DateTime.Now:yyyyMMdd-HHmmss}.log");
+                    // Process id keeps logs apart when several game instances start in the same second.
+                    _path = Path.Combine(dir, $"mbmp-{DateTime.Now:yyyyMMdd-HHmmss}-{System.Diagnostics.Process.GetCurrentProcess().Id}.log");
                 }
                 return _path;
             }

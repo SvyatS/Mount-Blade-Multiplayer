@@ -8,6 +8,15 @@
     <ModuleDir>$(GameModules)\$(ModuleId)</ModuleDir>
   </PropertyGroup>
 
+  <PropertyGroup>
+    <!-- Copy NuGet dependencies (LiteNetLib) to the output so they can be deployed with the module. -->
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="LiteNetLib" Version="1.3.1" />
+  </ItemGroup>
+
   <ItemGroup>
     <!-- Compile-time only; the game loads its own assemblies at runtime. -->
     <Reference Include="$(GameBin)\TaleWorlds.*.dll"
@@ -19,7 +28,10 @@
 
   <!-- Deploy into <Game>\Modules\MbMultiplayer after every build. -->
   <Target Name="DeployModule" AfterTargets="Build">
-    <Copy SourceFiles="$(OutDir)$(AssemblyName).dll;$(OutDir)$(AssemblyName).pdb" DestinationFolder="$(ModuleDir)\bin\Win64_Shipping_Client" />
+    <ItemGroup>
+      <ModuleBinaries Include="$(OutDir)*.dll;$(OutDir)*.pdb" />
+    </ItemGroup>
+    <Copy SourceFiles="@(ModuleBinaries)" DestinationFolder="$(ModuleDir)\bin\Win64_Shipping_Client" />
     <Copy SourceFiles="..\..\module\SubModule.xml" DestinationFolder="$(ModuleDir)" />
     <Message Importance="high" Text="Deployed $(ModuleId) to $(ModuleDir)" />
   </Target>

@@ -34,6 +34,9 @@ namespace MbMultiplayer.Spikes
         private CampaignTime _startTime;
         private CampaignTimeControlMode _previousMode;
         private long _ticks;
+        private double _lastTotalMs;
+        private double _maxTickMs;
+        private int _ticksOver16Ms;
         private double _nextReport = ReportIntervalSeconds;
         private bool _disabled;
 
@@ -116,6 +119,10 @@ namespace MbMultiplayer.Spikes
             {
                 _tickCost.Stop();
                 _ticks++;
+                double tickMs = _tickCost.Elapsed.TotalMilliseconds - _lastTotalMs;
+                _lastTotalMs = _tickCost.Elapsed.TotalMilliseconds;
+                if (tickMs > _maxTickMs) _maxTickMs = tickMs;
+                if (tickMs > 16) _ticksOver16Ms++;
             }
 
             if (_wall.Elapsed.TotalSeconds >= _nextReport)
@@ -185,7 +192,7 @@ namespace MbMultiplayer.Spikes
             }
 
             double avgMs = _ticks == 0 ? 0 : _tickCost.Elapsed.TotalMilliseconds / _ticks;
-            ModLog.Info($"[S1b] {label}: wall={_wall.Elapsed.TotalSeconds:F0}s, ticks={_ticks}, avg tick cost={avgMs:F2}ms, " +
+            ModLog.Info($"[S1b] {label}: wall={_wall.Elapsed.TotalSeconds:F0}s, ticks={_ticks}, avg tick cost={avgMs:F2}ms, max={_maxTickMs:F1}ms, ticks over 16ms={_ticksOver16Ms}, " +
                         $"campaign {_startTime} -> {CampaignTime.Now} ({(CampaignTime.Now - _startTime).ToHours:F1}h), " +
                         $"lord parties active={alive}, moved={moved}, max distance={maxDistance:F1}, errors={_errors.Values.Sum()}");
         }
