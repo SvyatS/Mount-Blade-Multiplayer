@@ -1,0 +1,60 @@
+using LiteNetLib.Utils;
+using System;
+using System.Collections.Generic;
+
+namespace MbMultiplayer.Core.Protocol
+{
+    public sealed class ProtocolException : Exception
+    {
+        public ProtocolException(string message) : base(message) { }
+    }
+
+    /// <summary>
+    /// Wire format: [ushort MessageType][payload]. Factories are registered per type, so later
+    /// milestones add their messages with <see cref="Register"/>.
+    /// </summary>
+    public static class MessageCodec
+    {
+        private static readonly Dictionary<MessageType, Func<IMessage>> Factories = new Dictionary<MessageType, Func<IMessage>>
+        {
+            [MessageType.Hello] = () => new Hello(),
+            [MessageType.Welcome] = () => new Welcome(),
+            [MessageType.Reject] = () => new Reject(),
+            [MessageType.WorldBegin] = () => new WorldBegin(),
+            [MessageType.WorldChunk] = () => new WorldChunk(),
+            [MessageType.ClientReady] = () => new ClientReady(),
+        };
+
+        public static void Register(MessageType type, Func<IMessage> factory)
+        {
+            lock (Factories)
+            {
+                Factories[type] = factory;
+            }
+        }
+
+        public static NetDataWriter Encode(IMessage message)
+        {
+            var writer = new NetDataWriter();
+            writer.Put((ushort)message.Type);
+            message.Write(writer);
+            return writer;
+        }
+
+        public static IMessage Decode(NetDataReader reader)
+        {
+            var type = (MessageType)reader.GetUShort();
+            Func<IMessage> factory;
+            lock (Factories)
+            {
+                if (!Factories.TryGetValue(type, out factory))
+                {
+                    throw new ProtocolException($"Unknown message type {(ushort)type}");
+                }
+            }
+            IMessage message = factory();
+            message.Read(reader);
+            return message;
+        }
+    }
+}
