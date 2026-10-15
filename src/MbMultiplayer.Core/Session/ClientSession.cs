@@ -10,6 +10,7 @@ namespace MbMultiplayer.Core.Session
         Idle,
         Connecting,
         Handshaking,
+        CreatingCharacter,
         Downloading,
         Loading,
         InGame,
@@ -42,6 +43,9 @@ namespace MbMultiplayer.Core.Session
         public int Slot { get; private set; } = -1;
         public string SessionName { get; private set; } = "";
         public Reject RejectInfo { get; private set; }
+
+        /// <summary>This player's hero in the received world (Hero.StringId).</summary>
+        public string HeroId { get; private set; } = "";
 
         /// <summary>0..1 while downloading the world.</summary>
         public float DownloadProgress => _worldHeader == null || _worldHeader.ChunkCount == 0 ? 0f : (float)_chunksReceived / _worldHeader.ChunkCount;
@@ -94,6 +98,14 @@ namespace MbMultiplayer.Core.Session
             if (State != ClientState.Rejected) SetState(ClientState.Disconnected);
         }
 
+        /// <summary>Answer to <see cref="ClientState.CreatingCharacter"/>.</summary>
+        public void SubmitCharacter(CharacterSpec spec)
+        {
+            if (State != ClientState.CreatingCharacter) return;
+            Send(new CreateCharacter { Spec = spec });
+            SetState(ClientState.Downloading);
+        }
+
         /// <summary>Call after the received world has been loaded.</summary>
         public void ReportLoaded()
         {
@@ -143,8 +155,8 @@ namespace MbMultiplayer.Core.Session
                 case Welcome welcome:
                     Slot = welcome.Slot;
                     SessionName = welcome.SessionName;
-                    _log.Info($"Welcome to '{SessionName}', slot {Slot}");
-                    SetState(ClientState.Downloading);
+                    _log.Info($"Welcome to '{SessionName}', slot {Slot}{(welcome.NeedsCharacter ? ", character creation required" : "")}");
+                    SetState(welcome.NeedsCharacter ? ClientState.CreatingCharacter : ClientState.Downloading);
                     break;
                 case Reject reject:
                     RejectInfo = reject;
@@ -161,6 +173,7 @@ namespace MbMultiplayer.Core.Session
                         break;
                     }
                     _worldHeader = begin;
+                    HeroId = begin.HeroId;
                     _worldBuffer = new byte[begin.TotalBytes];
                     _chunksReceived = 0;
                     _log.Info($"Receiving world '{begin.WorldId}': {begin.TotalBytes:N0} bytes in {begin.ChunkCount} chunks");

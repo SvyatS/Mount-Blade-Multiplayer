@@ -10,6 +10,8 @@ namespace MbMultiplayer.Core.Session
     public enum RemotePlayerState
     {
         Handshaking,
+        AwaitingCharacter,
+        CreatingHero,
         AwaitingWorld,
         Loading,
         InGame,
@@ -24,6 +26,9 @@ namespace MbMultiplayer.Core.Session
         /// <summary>1..MaxRemotePlayers; the host is slot 0.</summary>
         public int Slot { get; internal set; }
 
+        /// <summary>The player's hero in the world (Hero.StringId); empty until known.</summary>
+        public string HeroId { get; internal set; } = "";
+
         public RemotePlayerState State { get; internal set; }
     }
 
@@ -34,6 +39,19 @@ namespace MbMultiplayer.Core.Session
     public interface IWorldSource
     {
         void CaptureWorld(Action<byte[], string> onCaptured);
+    }
+
+    /// <summary>Maps players to their heroes in the world and creates heroes for new players.</summary>
+    public interface IPlayerDirectory
+    {
+        /// <summary>The player's hero id, or null if the player is new to this world.</summary>
+        string FindHero(string playerId);
+
+        /// <summary>
+        /// Creates the hero (may be deferred to a safe moment). Calls back with the hero id, or with
+        /// null and an error text if the spec was refused.
+        /// </summary>
+        void CreateHero(string playerId, CharacterSpec spec, Action<string, string> onDone);
     }
 
     /// <summary>
@@ -48,10 +66,13 @@ namespace MbMultiplayer.Core.Session
         private readonly ITransport _transport;
         private readonly VersionInfo _version;
         private readonly IWorldSource _worldSource;
+        private readonly IPlayerDirectory _directory;
         private readonly ILog _log;
         private readonly int _maxRemotePlayers;
         private readonly Dictionary<int, RemotePlayer> _players = new Dictionary<int, RemotePlayer>();
         private bool _captureInProgress;
+        private int _requestSeq;
+        private readonly Dictionary<RemotePlayer, int> _worldRequestSeq = new Dictionary<RemotePlayer, int>();
 
         private static readonly TimeSpan RejectDisconnectDelay = TimeSpan.FromSeconds(2);
         private readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
@@ -59,15 +80,19 @@ namespace MbMultiplayer.Core.Session
 
         public string SessionName { get; }
 
+        /// <summary>The host's own player id: a client with the same id would take over the host's hero.</summary>
+        public string HostPlayerId { get; set; }
+
         public event Action<RemotePlayer> PlayerJoined;
         public event Action<RemotePlayer, string> PlayerLeft;
 
-        public ServerSession(ITransport transport, VersionInfo version, IWorldSource worldSource, string sessionName,
-                             ILog log = null, int maxRemotePlayers = DefaultMaxRemotePlayers)
+        public ServerSession(ITransport transport, VersionInfo version, IWorldSource worldSource, IPlayerDirectory directory,
+                             string sessionName, ILog log = null, int maxRemotePlayers = DefaultMaxRemotePlayers)
         {
             _transport = transport;
             _version = version;
             _worldSource = worldSource;
+            _directory = directory;
             SessionName = sessionName;
             _log = log ?? NullLog.Instance;
             _maxRemotePlayers = maxRemotePlayers;
@@ -119,6 +144,7 @@ namespace MbMultiplayer.Core.Session
         {
             if (!_players.TryGetValue(peerId, out RemotePlayer player)) return;
             _players.Remove(peerId);
+            _worldRequestSeq.Remove(player);
             _log.Info($"Peer {peerId} ({player.Name}) disconnected: {reason}");
             if (player.State == RemotePlayerState.InGame)
             {
@@ -147,6 +173,9 @@ namespace MbMultiplayer.Core.Session
                 case Hello hello when player.State == RemotePlayerState.Handshaking:
                     HandleHello(player, hello);
                     break;
+                case CreateCharacter create when player.State == RemotePlayerState.AwaitingCharacter:
+                    HandleCreateCharacter(player, create.Spec);
+                    break;
                 case ClientReady _ when player.State == RemotePlayerState.Loading:
                     player.State = RemotePlayerState.InGame;
                     _log.Info($"Player '{player.Name}' (slot {player.Slot}) is in the game");
@@ -161,7 +190,7 @@ namespace MbMultiplayer.Core.Session
         private void HandleHello(RemotePlayer player, Hello hello)
         {
             Reject reject = _version.CheckClient(hello);
-            if (reject == null && _players.Values.Any(p => p != player && p.PlayerId == hello.PlayerId))
+            if (reject == null && (hello.PlayerId == HostPlayerId || _players.Values.Any(p => p != player && p.PlayerId == hello.PlayerId)))
             {
                 reject = new Reject { Reason = RejectReason.DuplicatePlayer, Details = hello.PlayerId };
             }
@@ -184,9 +213,62 @@ namespace MbMultiplayer.Core.Session
             player.PlayerId = hello.PlayerId;
             player.Name = hello.PlayerName;
             player.Slot = slot;
+            string heroId = _directory.FindHero(player.PlayerId);
+            bool needsCharacter = string.IsNullOrEmpty(heroId);
+            _log.Info($"Accepted '{player.Name}' ({player.PlayerId}) in slot {slot}, " +
+                      (needsCharacter ? "new player: waiting for character" : $"hero {heroId}"));
+            Send(player.PeerId, new Welcome { Slot = slot, SessionName = SessionName, NeedsCharacter = needsCharacter });
+
+            if (needsCharacter)
+            {
+                player.State = RemotePlayerState.AwaitingCharacter;
+            }
+            else
+            {
+                player.HeroId = heroId;
+                AwaitWorld(player);
+            }
+        }
+
+        private void HandleCreateCharacter(RemotePlayer player, CharacterSpec spec)
+        {
+            string error = spec.Validate();
+            if (error != null)
+            {
+                RejectAndDrop(player, RejectReason.CharacterInvalid, error);
+                return;
+            }
+
+            player.State = RemotePlayerState.CreatingHero;
+            _directory.CreateHero(player.PlayerId, spec, (heroId, createError) =>
+            {
+                // The player may have left while the hero was being created.
+                if (!_players.TryGetValue(player.PeerId, out RemotePlayer current) || current != player) return;
+
+                if (string.IsNullOrEmpty(heroId))
+                {
+                    RejectAndDrop(player, RejectReason.CharacterInvalid, createError ?? "hero creation failed");
+                    return;
+                }
+                player.HeroId = heroId;
+                _log.Info($"Created hero {heroId} for '{player.Name}'");
+                AwaitWorld(player);
+            });
+        }
+
+        private void RejectAndDrop(RemotePlayer player, RejectReason reason, string details)
+        {
+            _log.Info($"Rejecting '{player.Name}': {reason} ({details})");
+            Send(player.PeerId, new Reject { Reason = reason, Details = details });
+            _players.Remove(player.PeerId);
+            _worldRequestSeq.Remove(player);
+            DisconnectLater(player.PeerId);
+        }
+
+        private void AwaitWorld(RemotePlayer player)
+        {
             player.State = RemotePlayerState.AwaitingWorld;
-            _log.Info($"Accepted '{player.Name}' ({player.PlayerId}) in slot {slot}");
-            Send(player.PeerId, new Welcome { Slot = slot, SessionName = SessionName });
+            _worldRequestSeq[player] = ++_requestSeq;
             RequestWorldCapture();
         }
 
@@ -199,27 +281,51 @@ namespace MbMultiplayer.Core.Session
             return -1;
         }
 
-        /// <summary>One capture serves every player waiting at that moment.</summary>
+        /// <summary>
+        /// One capture serves every player who started waiting before it began. A player who starts
+        /// waiting during a capture (e.g. their hero was just created) needs the next one, because
+        /// the running capture may not contain their hero.
+        /// </summary>
         private void RequestWorldCapture()
         {
             if (_captureInProgress) return;
             _captureInProgress = true;
-            _worldSource.CaptureWorld(OnWorldCaptured);
+            int captureCoversSeq = _requestSeq;
+            _worldSource.CaptureWorld((world, worldId) => OnWorldCaptured(world, worldId, captureCoversSeq));
         }
 
-        private void OnWorldCaptured(byte[] world, string worldId)
+        private void OnWorldCaptured(byte[] world, string worldId, int coversSeq)
         {
             _captureInProgress = false;
-            List<RemotePlayer> waiting = _players.Values.Where(p => p.State == RemotePlayerState.AwaitingWorld).ToList();
+            List<RemotePlayer> waiting = _players.Values
+                .Where(p => p.State == RemotePlayerState.AwaitingWorld && _worldRequestSeq.TryGetValue(p, out int seq) && seq <= coversSeq)
+                .ToList();
+            foreach (RemotePlayer player in waiting) _worldRequestSeq.Remove(player);
+
+            try
+            {
+                SendWorld(world, worldId, waiting);
+            }
+            finally
+            {
+                // Players who started waiting during this capture get a fresh one.
+                if (_worldRequestSeq.Count > 0)
+                {
+                    RequestWorldCapture();
+                }
+            }
+        }
+
+        private void SendWorld(byte[] world, string worldId, List<RemotePlayer> waiting)
+        {
+            if (waiting.Count == 0) return;
 
             if (world == null)
             {
                 _log.Error("World capture failed");
                 foreach (RemotePlayer player in waiting)
                 {
-                    Send(player.PeerId, new Reject { Reason = RejectReason.WorldUnavailable, Details = "host could not save the world" });
-                    _players.Remove(player.PeerId);
-                    DisconnectLater(player.PeerId);
+                    RejectAndDrop(player, RejectReason.WorldUnavailable, "host could not save the world");
                 }
                 return;
             }
@@ -240,19 +346,21 @@ namespace MbMultiplayer.Core.Session
                       $"{chunkCount} chunks) to {waiting.Count} player(s)");
             world = compressed;
 
-            // Encode each chunk once and reuse it for every waiting player.
-            var encoded = new List<NetDataWriter> { MessageCodec.Encode(begin) };
+            // Encode each chunk once and reuse it for every waiting player; only the header is per player.
+            var chunks = new List<NetDataWriter>();
             for (int i = 0; i < chunkCount; i++)
             {
                 int offset = i * ChunkSize;
                 var data = new byte[Math.Min(ChunkSize, world.Length - offset)];
                 Buffer.BlockCopy(world, offset, data, 0, data.Length);
-                encoded.Add(MessageCodec.Encode(new WorldChunk { Index = i, Data = data }));
+                chunks.Add(MessageCodec.Encode(new WorldChunk { Index = i, Data = data }));
             }
 
             foreach (RemotePlayer player in waiting)
             {
-                foreach (NetDataWriter writer in encoded)
+                begin.HeroId = player.HeroId;
+                _transport.Send(player.PeerId, MessageCodec.Encode(begin), Delivery.ReliableOrdered);
+                foreach (NetDataWriter writer in chunks)
                 {
                     _transport.Send(player.PeerId, writer, Delivery.ReliableOrdered);
                 }

@@ -23,6 +23,7 @@ namespace MbMultiplayer.Core.Protocol
             [MessageType.WorldBegin] = () => new WorldBegin(),
             [MessageType.WorldChunk] = () => new WorldChunk(),
             [MessageType.ClientReady] = () => new ClientReady(),
+            [MessageType.CreateCharacter] = () => new CreateCharacter(),
         };
 
         public static void Register(MessageType type, Func<IMessage> factory)

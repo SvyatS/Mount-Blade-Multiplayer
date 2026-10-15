@@ -1,4 +1,5 @@
 using MbMultiplayer.Core;
+using MbMultiplayer.Core.Protocol;
 using MbMultiplayer.Core.Session;
 using MbMultiplayer.Core.Transport;
 using SandBox;
@@ -75,7 +76,17 @@ namespace MbMultiplayer.Session
             _hostStartPending = false;
             _transport = new LiteNetTransport(ConnectionKey);
             string sessionName = $"{Hero.MainHero?.Name}";
-            _server = new ServerSession(_transport, LocalPlayer.Version, new HostWorldSource(), sessionName, Log);
+            _server = new ServerSession(_transport, LocalPlayer.Version, new HostWorldSource(), new HostPlayerDirectory(), sessionName, Log)
+            {
+                HostPlayerId = LocalPlayer.PlayerId,
+            };
+
+            CoopPlayersBehavior players = CoopPlayersBehavior.Current;
+            if (players.FindHero(LocalPlayer.PlayerId) == null)
+            {
+                players.Assign(LocalPlayer.PlayerId, Hero.MainHero);
+            }
+            players.DisableRemotePlayerAi();
             _server.PlayerJoined += p => ModLog.Show($"{p.Name} joined (slot {p.Slot})");
             _server.PlayerLeft += (p, reason) => ModLog.Show($"{p.Name} left: {reason}");
 
@@ -96,6 +107,49 @@ namespace MbMultiplayer.Session
             public void CaptureWorld(Action<byte[], string> onCaptured) => _pendingCapture = onCaptured;
         }
 
+        /// <summary>Hero lookups are immediate; hero creation waits for the campaign map, like captures.</summary>
+        private sealed class HostPlayerDirectory : IPlayerDirectory
+        {
+            public string FindHero(string playerId)
+            {
+                Hero hero = CoopPlayersBehavior.Current?.FindHero(playerId);
+                // A dead hero means a new character for now; heirs come with M3.
+                return hero != null && hero.IsAlive ? hero.StringId : null;
+            }
+
+            public void CreateHero(string playerId, CharacterSpec spec, Action<string, string> onDone) =>
+                _pendingHeroCreations.Enqueue((playerId, spec, onDone));
+        }
+
+        private static readonly Queue<(string PlayerId, CharacterSpec Spec, Action<string, string> OnDone)> _pendingHeroCreations =
+            new Queue<(string, CharacterSpec, Action<string, string>)>();
+
+        private static void CreatePendingHeroes()
+        {
+            while (_pendingHeroCreations.Count > 0)
+            {
+                var (playerId, spec, onDone) = _pendingHeroCreations.Dequeue();
+                Hero hero = null;
+                string error;
+                try
+                {
+                    hero = PlayerHeroFactory.Create(spec, out error);
+                }
+                catch (Exception ex)
+                {
+                    error = "hero creation failed: " + ex.Message;
+                    ModLog.Error("[Players] Hero creation failed", ex);
+                }
+
+                if (hero != null)
+                {
+                    CoopPlayersBehavior.Current.Assign(playerId, hero);
+                    ModLog.Show($"{spec.Name} of clan {spec.ClanName} has entered Calradia");
+                }
+                onDone(hero?.StringId, error);
+            }
+        }
+
         // ---------------------------------------------------------------- Client
 
         public static void Join(string host, int port)
@@ -114,6 +168,12 @@ namespace MbMultiplayer.Session
         {
             switch (state)
             {
+                case ClientState.CreatingCharacter:
+                    ModLog.Show($"Joined '{_client.SessionName}'. Create your character.");
+                    CharacterCreationDialog.Show(
+                        spec => _client?.SubmitCharacter(spec),
+                        () => _client?.Disconnect());
+                    break;
                 case ClientState.Downloading:
                     ModLog.Show($"Joined '{_client.SessionName}', downloading the world...");
                     break;
@@ -168,6 +228,11 @@ namespace MbMultiplayer.Session
 
             _server?.Poll();
 
+            if (_pendingHeroCreations.Count > 0 && IsOnCampaignMap)
+            {
+                CreatePendingHeroes();
+            }
+
             if (_pendingCapture != null && IsOnCampaignMap)
             {
                 Action<byte[], string> callback = _pendingCapture;
@@ -198,8 +263,14 @@ namespace MbMultiplayer.Session
 
             if (_client.State == ClientState.Loading && _clientLoadStarted && IsOnCampaignMap)
             {
+                if (!PlayerBinding.IsBoundTo(_client.HeroId))
+                {
+                    ModLog.Show($"Could not take control of your hero: {_bindError ?? "binding did not happen"}");
+                    _client.Disconnect();
+                    return;
+                }
                 _client.ReportLoaded();
-                ModLog.Show($"In the host's world (slot {_client.Slot}). Observer mode: the world is frozen until M2.");
+                ModLog.Show($"You are {Hero.MainHero.Name} of clan {Clan.PlayerClan.Name} (slot {_client.Slot}). The world is frozen until M2.");
             }
 
             if (_client.State == ClientState.InGame && Campaign.Current != null)
@@ -207,6 +278,19 @@ namespace MbMultiplayer.Session
                 // M1 observer: the client must not simulate on its own, or its world drifts from the host's.
                 Campaign.Current.TimeControlMode = CampaignTimeControlMode.Stop;
                 Campaign.Current.SetTimeControlModeLock(true);
+            }
+        }
+
+        private static string _bindError;
+
+        /// <summary>Called from the campaign's OnGameLoaded: the earliest safe moment to switch the main hero.</summary>
+        public static void OnWorldLoaded()
+        {
+            if (Role != CoopRole.Client || _client == null || !_clientLoadStarted || _client.State != ClientState.Loading) return;
+            _bindError = null;
+            if (!PlayerBinding.BindOnLoad(_client.HeroId, out string error))
+            {
+                _bindError = error;
             }
         }
 
@@ -220,6 +304,7 @@ namespace MbMultiplayer.Session
             _transport = null;
             _hostStartPending = false;
             _pendingCapture = null;
+            _pendingHeroCreations.Clear();
             _pendingWorld = null;
             _clientLoadStarted = false;
             if (Campaign.Current != null)

@@ -62,6 +62,10 @@ namespace MbMultiplayer
         {
             base.OnGameStart(game, gameStarterObject);
             ModLog.Info($"Game start: {game.GameType?.GetType().FullName}");
+            if (gameStarterObject is CampaignGameStarter campaignStarter)
+            {
+                campaignStarter.AddBehavior(new CoopPlayersBehavior());
+            }
         }
 
         // Must be the "Before" hook: Mission.AfterStart calls OnBehaviorInitialize on the behaviors

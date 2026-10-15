@@ -24,6 +24,15 @@ $modules = '/singleplayer _MODULES_*Native*SandBoxCore*Sandbox*StoryMode*MbMulti
 $vars = @{ MBMP_HOST = $HostSave; MBMP_JOIN = $Join; MBMP_PLAYER_ID = $PlayerId; MBMP_PLAYER_NAME = $Name }
 if ($QuitAfter -gt 0) { $vars.MBMP_QUIT_AFTER = "$QuitAfter" }
 
+# All instances share engine_config.txt. The game sets "safely_exited = 0" while running and 1 on a
+# clean exit, so a second instance started while the first runs would stop at the "Safe Mode" prompt.
+$engineConfig = Join-Path ([Environment]::GetFolderPath('MyDocuments')) "Mount and Blade II Bannerlord\Configs\engine_config.txt"
+if (Test-Path $engineConfig) {
+    $text = [IO.File]::ReadAllText($engineConfig)
+    $fixed = $text -replace 'safely_exited = 0', 'safely_exited = 1'
+    if ($fixed -ne $text) { [IO.File]::WriteAllText($engineConfig, $fixed) }
+}
+
 foreach ($k in $vars.Keys) { if ($vars[$k]) { Set-Item "env:$k" $vars[$k] } }
 try {
     $p = Start-Process -FilePath (Join-Path $bin "Bannerlord.exe") -ArgumentList $modules -WorkingDirectory $bin -PassThru

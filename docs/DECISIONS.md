@@ -75,3 +75,20 @@
 **Решение.** Сетевые бои — **своя синхронизация агентов поверх LiteNetLib** (вариант Б в плане). Образец — проект `Missions` из MIT-снимка: синхронизация движения, урона, снарядов, щитов и предметов. Battle Host — авторитетный сервер боя.
 
 **Можно вернуться,** если найдётся рабочий пример listen-сервера на клиенте или появится время на разбор нативной части.
+
+## D6. Свой герой у каждого игрока: как устроено переключение «игрока» (2026-10-15)
+**Как игра определяет «игрока»:**
+- `Hero.MainHero` = `Game.Current.PlayerTroop`;
+- `Clan.PlayerClan` = `Campaign.PlayerDefaultFaction` (internal);
+- `MobileParty.MainParty` = `Campaign.MainParty` (private set).
+
+**Решения:**
+- `ChangePlayerCharacterAction` (для наследника) **не подходит**: он передаёт старый главный отряд новому герою.
+- Переключение героя на клиенте — **в `OnGameLoaded`, до создания экрана карты**. Попутно сбрасываются сохранённые с миром `PlayerEncounter`, `LocationEncounter` и `MapStateData.GameMenuId` хоста.
+  - Переключение уже на карте (через `OnPlayerCharacterChanged`) привело к нативному падению 0xC0000005 через ~12 с: экран карты и меню деревни были построены вокруг отряда хоста.
+  - Тонкость рефлексии: приватный сеттер `Campaign.MainParty` не виден через тип `CampaignStoryMode`, нужно идти по базовым типам.
+- Хост создаёт героя по образцу `Clan.CreateCompanionToLordClan`, затем `HeroCreator.CreateSpecialHero` (шаблон лорда культуры) + `MobilePartyHelper.SpawnLordParty`. Войска убираются, остаётся только герой. ИИ отряда выключен (`Ai.DisableAi`).
+- Реестр «игрок → герой» хранится в `CoopPlayersBehavior` (`SyncData`, `Dictionary<string,string>` — штатный тип системы сохранений).
+- Протокол: `Welcome.NeedsCharacter` → `CreateCharacter` → `WorldBegin.HeroId`. Сервер не отдаёт снимок, начатый до создания героя (счётчик запросов).
+
+**Тестовая инфраструктура.** Копии игры делят `Configs\engine_config.txt`. Флаг `safely_exited = 0` у работающей копии вызывает диалог «Safe Mode» у второй. `scripts/launch.ps1` ставит флаг в 1 перед запуском.

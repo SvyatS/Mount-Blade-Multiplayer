@@ -11,6 +11,7 @@ namespace MbMultiplayer.Core.Protocol
         WorldBegin = 10,
         WorldChunk = 11,
         ClientReady = 12,
+        CreateCharacter = 13,
     }
 
     public interface IMessage
@@ -55,25 +56,81 @@ namespace MbMultiplayer.Core.Protocol
         }
     }
 
-    /// <summary>Server → client: accepted; the world follows.</summary>
+    /// <summary>
+    /// Server → client: accepted. If NeedsCharacter, the client sends <see cref="CreateCharacter"/>
+    /// first (a new player in this world); otherwise the world follows.
+    /// </summary>
     public sealed class Welcome : IMessage
     {
         public MessageType Type => MessageType.Welcome;
 
         public int Slot;
         public string SessionName = "";
+        public bool NeedsCharacter;
 
         public void Write(NetDataWriter w)
         {
             w.Put(Slot);
             w.Put(SessionName);
+            w.Put(NeedsCharacter);
         }
 
         public void Read(NetDataReader r)
         {
             Slot = r.GetInt();
             SessionName = r.GetString();
+            NeedsCharacter = r.GetBool();
         }
+    }
+
+    /// <summary>What a new player chose at character creation.</summary>
+    public sealed class CharacterSpec
+    {
+        public string Name = "";
+        public string ClanName = "";
+        public string CultureId = "";
+        public bool IsFemale;
+        public int Age = 20;
+
+        public void Write(NetDataWriter w)
+        {
+            w.Put(Name);
+            w.Put(ClanName);
+            w.Put(CultureId);
+            w.Put(IsFemale);
+            w.Put(Age);
+        }
+
+        public void Read(NetDataReader r)
+        {
+            Name = r.GetString();
+            ClanName = r.GetString();
+            CultureId = r.GetString();
+            IsFemale = r.GetBool();
+            Age = r.GetInt();
+        }
+
+        /// <summary>Basic sanity checks; the host additionally checks the culture exists.</summary>
+        public string Validate()
+        {
+            if (string.IsNullOrWhiteSpace(Name) || Name.Length > 40) return "name must be 1-40 characters";
+            if (string.IsNullOrWhiteSpace(ClanName) || ClanName.Length > 40) return "clan name must be 1-40 characters";
+            if (string.IsNullOrWhiteSpace(CultureId)) return "culture is required";
+            if (Age < 18 || Age > 60) return "age must be 18-60";
+            return null;
+        }
+    }
+
+    /// <summary>Client → server: create my hero (answer to Welcome.NeedsCharacter).</summary>
+    public sealed class CreateCharacter : IMessage
+    {
+        public MessageType Type => MessageType.CreateCharacter;
+
+        public CharacterSpec Spec = new CharacterSpec();
+
+        public void Write(NetDataWriter w) => Spec.Write(w);
+
+        public void Read(NetDataReader r) => Spec.Read(r);
     }
 
     public enum RejectReason : byte
@@ -85,6 +142,7 @@ namespace MbMultiplayer.Core.Protocol
         SessionFull = 5,
         DuplicatePlayer = 6,
         WorldUnavailable = 7,
+        CharacterInvalid = 8,
     }
 
     /// <summary>Server → client: refused; the server disconnects right after.</summary>
@@ -117,6 +175,10 @@ namespace MbMultiplayer.Core.Protocol
         public MessageType Type => MessageType.WorldBegin;
 
         public string WorldId = "";
+
+        /// <summary>The receiving player's hero in this world (Hero.StringId).</summary>
+        public string HeroId = "";
+
         public int TotalBytes;
         public int UncompressedBytes;
         public int ChunkCount;
@@ -125,6 +187,7 @@ namespace MbMultiplayer.Core.Protocol
         public void Write(NetDataWriter w)
         {
             w.Put(WorldId);
+            w.Put(HeroId);
             w.Put(TotalBytes);
             w.Put(UncompressedBytes);
             w.Put(ChunkCount);
@@ -134,6 +197,7 @@ namespace MbMultiplayer.Core.Protocol
         public void Read(NetDataReader r)
         {
             WorldId = r.GetString();
+            HeroId = r.GetString();
             TotalBytes = r.GetInt();
             UncompressedBytes = r.GetInt();
             ChunkCount = r.GetInt();
