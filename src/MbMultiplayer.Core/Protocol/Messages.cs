@@ -17,6 +17,7 @@ namespace MbMultiplayer.Core.Protocol
         ReplicationConfig = 20,
         PartySnapshot = 21,
         StateDigest = 22,
+        StateBatch = 23,
     }
 
     public interface IMessage

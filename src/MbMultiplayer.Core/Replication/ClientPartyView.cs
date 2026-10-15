@@ -154,5 +154,21 @@ namespace MbMultiplayer.Core.Replication
         }
 
         public void Forget(uint partyId) => _tracks.Remove(partyId);
+
+        /// <summary>
+        /// Drops parties the host stopped sending (destroyed). The host refreshes every party at
+        /// least every few seconds, so a track this old belongs to a party that no longer exists.
+        /// </summary>
+        public int PruneStale(double now, double maxAgeSeconds)
+        {
+            List<uint> stale = null;
+            foreach (KeyValuePair<uint, Track> pair in _tracks)
+            {
+                if (now - pair.Value.LastUpdate > maxAgeSeconds) (stale ?? (stale = new List<uint>())).Add(pair.Key);
+            }
+            if (stale == null) return 0;
+            foreach (uint id in stale) _tracks.Remove(id);
+            return stale.Count;
+        }
     }
 }

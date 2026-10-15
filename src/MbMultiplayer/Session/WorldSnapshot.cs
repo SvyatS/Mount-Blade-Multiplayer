@@ -24,8 +24,11 @@ namespace MbMultiplayer.Session
         private static readonly MethodInfo BuildMetaData =
             typeof(MBSaveLoad).GetMethod("GetSaveMetaData", BindingFlags.NonPublic | BindingFlags.Static);
 
-        /// <summary>Must run on the main thread while the campaign map is active.</summary>
-        public static void Capture(Action<byte[]> onCaptured)
+        /// <summary>
+        /// Must run on the main thread while the campaign map is active. Also returns the world graph
+        /// collected right after saving (same frame): the object numbering the client will rebuild.
+        /// </summary>
+        public static void Capture(Action<byte[], Replication.WorldGraph> onCaptured)
         {
             try
             {
@@ -39,32 +42,30 @@ namespace MbMultiplayer.Session
                 {
                     bool ok = result == SaveResult.Success && driver.Data != null;
                     ModLog.Info($"[World] Capture finished: {result}, {driver.Data?.Length ?? 0:N0} bytes");
-                    if (ok) LogGraph("host after capture");
-                    onCaptured(ok ? driver.Data : null);
+                    Replication.WorldGraph graph = ok ? CollectGraph("host after capture") : null;
+                    onCaptured(ok && graph != null ? driver.Data : null, graph);
                 });
             }
             catch (Exception ex)
             {
                 ModLog.Error("[World] Capture failed", ex);
-                onCaptured(null);
+                onCaptured(null, null);
             }
         }
 
-        /// <summary>Spike S5: logs the object graph numbering for comparing host and client.</summary>
-        public static void LogGraph(string label)
+        /// <summary>The save system's numbering of the current world (see WorldGraph).</summary>
+        public static Replication.WorldGraph CollectGraph(string label)
         {
             try
             {
                 var graph = Replication.WorldGraph.Collect(Game.Current);
-                ModLog.Info($"[S5] Graph ({label}): {graph.Describe()}");
-                string file = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(ModLog.FilePath),
-                    $"graph-{label.Replace(' ', '-')}-{System.Diagnostics.Process.GetCurrentProcess().Id}.txt");
-                System.IO.File.WriteAllLines(file, graph.Objects.Select(o =>
-                    o.GetType().Name + (o is TaleWorlds.ObjectSystem.MBObjectBase mb ? " " + mb.StringId : "")));
+                ModLog.Info($"[World] Graph ({label}): {graph.Describe()}");
+                return graph;
             }
             catch (Exception ex)
             {
-                ModLog.Error($"[S5] Graph collection failed ({label})", ex);
+                ModLog.Error($"[World] Graph collection failed ({label})", ex);
+                return null;
             }
         }
 

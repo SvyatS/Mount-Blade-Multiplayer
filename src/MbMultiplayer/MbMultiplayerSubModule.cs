@@ -14,6 +14,7 @@ namespace MbMultiplayer
         {
             base.OnSubModuleLoad();
             ModLog.Info($"MbMultiplayer {LocalPlayer.ModVersion} loaded. Log file: {ModLog.FilePath}");
+            Diagnostics.Watchdog.Start();
             try
             {
                 new HarmonyLib.Harmony("mbmultiplayer").PatchAll(typeof(MbMultiplayerSubModule).Assembly);
@@ -51,6 +52,8 @@ namespace MbMultiplayer
         protected override void OnApplicationTick(float dt)
         {
             base.OnApplicationTick(dt);
+            Diagnostics.Watchdog.Beat();
+            Diagnostics.Watchdog.Step = "game frame (outside the mod)";
             _runSeconds += dt;
             if (QuitAfterSeconds > 0 && !_quitRequested && _runSeconds >= QuitAfterSeconds)
             {
@@ -62,6 +65,7 @@ namespace MbMultiplayer
             CoopSession.Tick(dt);
             LoopbackNetworkSpike.Tick();
             NativeNetworkSpike.Tick(dt);
+            Diagnostics.Watchdog.Step = "game frame (outside the mod)";
         }
 
         protected override void OnSubModuleUnloaded()

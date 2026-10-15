@@ -3,6 +3,7 @@ using MbMultiplayer.Core.Protocol;
 using MbMultiplayer.Core.Session;
 using MbMultiplayer.Core.Transport;
 using MbMultiplayer.Replication;
+using MbMultiplayer.Replication.State;
 using SandBox;
 using System;
 using System.Collections.Generic;
@@ -37,6 +38,11 @@ namespace MbMultiplayer.Session
         private static ClientSession _client;
         private static HostReplicator _hostReplicator;
         private static ClientReplicator _clientReplicator;
+        private static HostStateReplicator _stateReplicator;
+        private static ClientStateApplier _stateApplier;
+
+        /// <summary>For diagnostics (digest log).</summary>
+        public static string ClientStateStats => _stateApplier?.Stats ?? "no state channel";
         private static ITransport _transport;
 
         private static bool _hostStartPending;
@@ -94,16 +100,20 @@ namespace MbMultiplayer.Session
             {
                 ModLog.Show($"{p.Name} joined (slot {p.Slot})");
                 _hostReplicator?.AddPlayer(p);
+                _stateReplicator?.OnPlayerJoined(p);
             };
             _server.PlayerLeft += (p, reason) =>
             {
                 ModLog.Show($"{p.Name} left: {reason}");
                 _hostReplicator?.RemovePlayer(p);
+                _stateReplicator?.OnPlayerLeft(p);
             };
+            _server.WorldSent += p => _stateReplicator?.OnWorldSent(p);
 
             if (_server.Start(DefaultPort))
             {
                 _hostReplicator = new HostReplicator(_server);
+                _stateReplicator = new HostStateReplicator(_server);
                 ModLog.Show($"Co-op server is open on port {DefaultPort}");
             }
             else
@@ -173,7 +183,11 @@ namespace MbMultiplayer.Session
             _client.StateChanged += OnClientStateChanged;
             _client.WorldReceived += (bytes, id) => _pendingWorld = bytes;
             _clientReplicator = new ClientReplicator();
-            _client.GameMessage += m => _clientReplicator?.OnMessage(m);
+            _client.GameMessage += m =>
+            {
+                if (m is Core.Replication.StateBatch batch) _stateApplier?.Apply(batch);
+                else _clientReplicator?.OnMessage(m);
+            };
             ModLog.Show($"Connecting to {host}:{port}...");
             _client.Connect(host, port);
         }
@@ -266,7 +280,11 @@ namespace MbMultiplayer.Session
             }
 
             _server?.Poll();
-            if (Campaign.Current != null) _hostReplicator?.Tick();
+            if (Campaign.Current != null)
+            {
+                _hostReplicator?.Tick();
+                _stateReplicator?.Tick();
+            }
 
             if (_pendingHeroCreations.Count > 0 && IsOnCampaignMap)
             {
@@ -278,7 +296,12 @@ namespace MbMultiplayer.Session
                 Action<byte[], string> callback = _pendingCapture;
                 _pendingCapture = null;
                 string worldId = Campaign.Current.UniqueGameId ?? "";
-                WorldSnapshot.Capture(bytes => callback(bytes, worldId));
+                _stateReplicator?.BeforeCapture();
+                WorldSnapshot.Capture((bytes, graph) =>
+                {
+                    if (graph != null) _stateReplicator?.OnCaptured(graph);
+                    callback(bytes, worldId); // sends the world; ServerSession.WorldSent fires inside
+                });
             }
         }
 
@@ -317,6 +340,7 @@ namespace MbMultiplayer.Session
             if (_client.State == ClientState.InGame && Campaign.Current != null)
             {
                 _clientReplicator?.Tick(dt);
+                _stateApplier?.Tick();
             }
         }
 
@@ -326,7 +350,10 @@ namespace MbMultiplayer.Session
         public static void OnWorldLoaded()
         {
             if (Role != CoopRole.Client || _client == null || !_clientLoadStarted || _client.State != ClientState.Loading) return;
-            WorldSnapshot.LogGraph("client after load");
+
+            // The numbering must be taken before anything local changes the world (binding below).
+            Replication.WorldGraph graph = WorldSnapshot.CollectGraph("client after load");
+            _stateApplier = graph != null ? new ClientStateApplier(graph) : null;
             _bindError = null;
             if (!PlayerBinding.BindOnLoad(_client.HeroId, out string error))
             {
@@ -342,6 +369,8 @@ namespace MbMultiplayer.Session
             _client = null;
             _hostReplicator = null;
             _clientReplicator = null;
+            _stateReplicator = null;
+            _stateApplier = null;
             _transport?.Stop();
             _transport = null;
             _hostStartPending = false;

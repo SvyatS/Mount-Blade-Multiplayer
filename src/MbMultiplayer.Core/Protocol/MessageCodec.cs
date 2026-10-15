@@ -27,6 +27,7 @@ namespace MbMultiplayer.Core.Protocol
             [MessageType.ReplicationConfig] = () => new Replication.ReplicationConfig(),
             [MessageType.PartySnapshot] = () => new Replication.PartySnapshot(),
             [MessageType.StateDigest] = () => new Replication.StateDigest(),
+            [MessageType.StateBatch] = () => new Replication.StateBatch(),
         };
 
         public static void Register(MessageType type, Func<IMessage> factory)

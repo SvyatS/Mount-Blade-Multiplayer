@@ -1,0 +1,147 @@
+using LiteNetLib.Utils;
+using MbMultiplayer.Core.Protocol;
+using System.Collections.Generic;
+
+namespace MbMultiplayer.Replication.State
+{
+    /// <summary>
+    /// Host side, per client: the client's object numbering (its world graph at join time plus
+    /// everything created for it since) and the batch being built this frame.
+    ///
+    /// Encoding a reference to an object the client does not know yet registers it, emits a create
+    /// operation (into a separate buffer that precedes all member data in the batch) and queues its
+    /// full contents, so the client can always resolve every reference in a batch.
+    /// </summary>
+    internal sealed class ClientSpace : IRefEncoder
+    {
+        // Default comparers on purpose: the client's numbering came from the save system's walk,
+        // which uses them (WorldGraph mirrors it).
+        private readonly Dictionary<object, int> _objectIds = new Dictionary<object, int>(65536);
+        private readonly Dictionary<object, int> _containerIds = new Dictionary<object, int>(65536);
+        private int _nextObjectId, _nextContainerId;
+
+        private readonly NetDataWriter _creates = new NetDataWriter(true, 4096);
+        private readonly NetDataWriter _sets = new NetDataWriter(true, 16384);
+        private readonly NetWriterAdapter _createsAdapter, _setsAdapter;
+        private readonly Queue<object> _pendingObjects = new Queue<object>();
+        private readonly Queue<object> _pendingContainers = new Queue<object>();
+        private readonly List<int> _allMembers = new List<int>();
+
+        public int ObjectsCreated { get; private set; }
+        public int ContainersCreated { get; private set; }
+
+        public ClientSpace(WorldGraph graph)
+        {
+            foreach (object o in graph.Objects) _objectIds[o] = _nextObjectId++;
+            foreach (object c in graph.Containers) _containerIds[c] = _nextContainerId++;
+            _createsAdapter = new NetWriterAdapter(_creates);
+            _setsAdapter = new NetWriterAdapter(_sets);
+        }
+
+        public bool Knows(object obj) => _objectIds.ContainsKey(obj);
+
+        public bool KnowsContainer(object container) => _containerIds.ContainsKey(container);
+
+        public int ObjectId(object obj)
+        {
+            if (_objectIds.TryGetValue(obj, out int id)) return id;
+
+            id = _nextObjectId++;
+            _objectIds.Add(obj, id);
+            ObjectsCreated++;
+            _creates.Put(StateOps.CreateObject);
+            _creates.PutVarUInt((uint)id);
+            ClassInfo.For(obj.GetType()).Definition.SaveId.WriteTo(_createsAdapter);
+            _pendingObjects.Enqueue(obj);
+            return id;
+        }
+
+        public int ContainerId(object container)
+        {
+            if (_containerIds.TryGetValue(container, out int id)) return id;
+
+            id = _nextContainerId++;
+            _containerIds.Add(container, id);
+            ContainersCreated++;
+            ContainerInfo info = ContainerInfo.For(container.GetType());
+            _creates.Put(StateOps.CreateContainer);
+            _creates.PutVarUInt((uint)id);
+            info.Definition.SaveId.WriteTo(_createsAdapter);
+            _creates.PutVarUInt((uint)(container is System.Array a ? a.Length : 0));
+            _pendingContainers.Enqueue(container);
+            return id;
+        }
+
+        /// <summary>Writes the given members; local-only members are always skipped.</summary>
+        public void WriteMembers(object obj, IEnumerable<int> memberIndices)
+        {
+            ClassInfo info = ClassInfo.For(obj.GetType());
+            if (info.IsWholeTypeExcluded) return;
+            int id = ObjectId(obj);
+
+            _sets.Put(StateOps.SetMembers);
+            _sets.PutVarUInt((uint)id);
+            int countPosition = _sets.Length;
+            _sets.Put((ushort)0); // patched below
+            int written = 0;
+            foreach (int index in memberIndices)
+            {
+                if (info.Excluded[index]) continue;
+                _sets.PutVarUInt((uint)index);
+                info.Members[index].Codec.Write(_sets, info.Members[index].Get(obj), this, _setsAdapter);
+                written++;
+            }
+            PatchUShort(_sets, countPosition, written);
+        }
+
+        public void WriteContainer(object container)
+        {
+            int id = ContainerId(container);
+            _sets.Put(StateOps.SetContainer);
+            _sets.PutVarUInt((uint)id);
+            ContainerInfo.For(container.GetType()).Write(_sets, container, this, _setsAdapter);
+        }
+
+        /// <summary>Writes the full contents of everything created for this client in this batch.</summary>
+        private void FlushPending()
+        {
+            while (_pendingObjects.Count > 0 || _pendingContainers.Count > 0)
+            {
+                if (_pendingObjects.Count > 0)
+                {
+                    // A new object gets everything, including fast-channel members (e.g. its position).
+                    object obj = _pendingObjects.Dequeue();
+                    ClassInfo info = ClassInfo.For(obj.GetType());
+                    _allMembers.Clear();
+                    for (int i = 0; i < info.Members.Length; i++) _allMembers.Add(i);
+                    WriteMembers(obj, _allMembers);
+                }
+                else
+                {
+                    WriteContainer(_pendingContainers.Dequeue());
+                }
+            }
+        }
+
+        /// <summary>The frame's batch (creates, then member/container data), or null if empty.</summary>
+        public byte[] TakeBatch()
+        {
+            FlushPending();
+            if (_creates.Length == 0 && _sets.Length == 0) return null;
+
+            var batch = new byte[_creates.Length + _sets.Length + 1];
+            System.Buffer.BlockCopy(_creates.Data, 0, batch, 0, _creates.Length);
+            System.Buffer.BlockCopy(_sets.Data, 0, batch, _creates.Length, _sets.Length);
+            batch[batch.Length - 1] = StateOps.End;
+            _creates.Reset();
+            _sets.Reset();
+            return batch;
+        }
+
+        private static void PatchUShort(NetDataWriter writer, int position, int value)
+        {
+            writer.Data[position] = (byte)value;
+            writer.Data[position + 1] = (byte)(value >> 8);
+        }
+    }
+}

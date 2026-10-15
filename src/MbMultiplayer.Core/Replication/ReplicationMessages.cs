@@ -131,6 +131,57 @@ namespace MbMultiplayer.Core.Replication
         }
     }
 
+    /// <summary>
+    /// Server → client (reliable ordered): a batch of world-state operations (creates, member and
+    /// container updates). The payload format is defined by the game-side replication engine;
+    /// it is deflated when that pays off.
+    /// </summary>
+    public sealed class StateBatch : IMessage
+    {
+        public MessageType Type => MessageType.StateBatch;
+
+        public uint Sequence;
+        public bool Compressed;
+        public int UncompressedLength;
+        public byte[] Payload = new byte[0];
+
+        public void Write(NetDataWriter w)
+        {
+            w.PutVarUInt(Sequence);
+            w.Put(Compressed);
+            w.PutVarUInt((uint)UncompressedLength);
+            w.PutVarUInt((uint)Payload.Length);
+            w.Put(Payload);
+        }
+
+        public void Read(NetDataReader r)
+        {
+            Sequence = r.GetVarUInt();
+            Compressed = r.GetBool();
+            UncompressedLength = (int)r.GetVarUInt();
+            int length = (int)r.GetVarUInt();
+            if (length > 64 * 1024 * 1024 || UncompressedLength > 256 * 1024 * 1024) throw new ProtocolException("state batch too large");
+            Payload = new byte[length];
+            r.GetBytes(Payload, length);
+        }
+
+        /// <summary>Compresses payloads above a size where deflate reliably wins.</summary>
+        public static StateBatch Create(uint sequence, byte[] payload)
+        {
+            if (payload.Length >= 512)
+            {
+                byte[] compressed = Compression.Deflate(payload);
+                if (compressed.Length < payload.Length)
+                {
+                    return new StateBatch { Sequence = sequence, Compressed = true, UncompressedLength = payload.Length, Payload = compressed };
+                }
+            }
+            return new StateBatch { Sequence = sequence, UncompressedLength = payload.Length, Payload = payload };
+        }
+
+        public byte[] GetPayload() => Compressed ? Compression.Inflate(Payload, UncompressedLength) : Payload;
+    }
+
     public static class Digest
     {
         /// <summary>Sum of mixed ids: order-independent, and unlike XOR, duplicates do not cancel out.</summary>

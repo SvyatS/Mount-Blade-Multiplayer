@@ -26,6 +26,11 @@ namespace MbMultiplayer.Replication
         private readonly HashSet<MobileParty> _visible = new HashSet<MobileParty>();
         private readonly Stopwatch _clock = Stopwatch.StartNew();
         private double _nextVisibility;
+        private double _lastReindex;
+        private double _nextPrune;
+
+        private static readonly MethodInfo BearingSetter =
+            typeof(MobileParty).GetProperty("Bearing", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic).GetSetMethod(true);
         private long _snapshots, _entries;
 
         public void OnMessage(IMessage message)
@@ -53,15 +58,23 @@ namespace MbMultiplayer.Replication
         {
             if (_view == null || Campaign.Current == null) return;
 
+            Diagnostics.Watchdog.Step = "client positions";
             _view.Advance(dt);
             ApplyClock();
             ApplyPositions();
+            Diagnostics.Watchdog.Step = "client visibility";
 
             double now = _clock.Elapsed.TotalSeconds;
             if (now >= _nextVisibility)
             {
                 _nextVisibility = now + VisibilityInterval;
                 UpdateVisibility();
+            }
+            if (now >= _nextPrune)
+            {
+                _nextPrune = now + 2.0;
+                // The host re-sends every party at least every 6 s; older tracks are destroyed parties.
+                if (_view.PruneStale(now, 15.0) > 0) _unknownIds.RemoveWhere(id => !_view.Tracks.ContainsKey(id));
             }
         }
 
@@ -99,11 +112,28 @@ namespace MbMultiplayer.Replication
 
                 if (!_parties.TryGetValue(pair.Key, out MobileParty party))
                 {
-                    // A party the host created after our world snapshot: replicated in M2.4.
-                    _unknownIds.Add(pair.Key);
-                    continue;
+                    // Possibly created by the state channel since the last index: rebuild at most once a second.
+                    double now = _clock.Elapsed.TotalSeconds;
+                    if (now - _lastReindex > 1.0)
+                    {
+                        _lastReindex = now;
+                        IndexParties();
+                    }
+                    if (!_parties.TryGetValue(pair.Key, out party))
+                    {
+                        _unknownIds.Add(pair.Key);
+                        t.Dirty = true; // retry later
+                        continue;
+                    }
+                    _unknownIds.Remove(pair.Key);
                 }
-                party.Position = new CampaignVec2(new Vec2(t.X, t.Y), party.Position.IsOnLand);
+                Vec2 previous = party.Position.ToVec2();
+                var next = new Vec2(t.X, t.Y);
+                party.Position = new CampaignVec2(next, party.Position.IsOnLand);
+
+                // Bearing is host-only AI state; the client derives the facing from the motion.
+                Vec2 delta = next - previous;
+                if (delta.LengthSquared > 1e-6f) BearingSetter.Invoke(party, new object[] { delta.Normalized() });
             }
         }
 
@@ -144,7 +174,8 @@ namespace MbMultiplayer.Replication
             bool match = localCount == digest.PartyCount && localHash == digest.PartySetHash;
             string clock = _view != null ? $"clock lag {(digest.CampaignTicks - _view.DisplayTicks) / (double)CampaignClock.TicksPerSecond:F1} campaign-s" : "";
             ModLog.Info($"[Repl] Digest {(match ? "OK" : "MISMATCH")}: parties host {digest.PartyCount}, local {localCount}, " +
-                        $"unknown ids seen {_unknownIds.Count}; {clock}; received {_snapshots} snapshots, {_entries} entries");
+                        $"unknown ids now {_unknownIds.Count}; {clock}; received {_snapshots} snapshots, {_entries} entries; " +
+                        $"state: {Session.CoopSession.ClientStateStats}");
         }
     }
 }
