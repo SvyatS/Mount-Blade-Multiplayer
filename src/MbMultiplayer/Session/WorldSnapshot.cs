@@ -39,6 +39,7 @@ namespace MbMultiplayer.Session
                 {
                     bool ok = result == SaveResult.Success && driver.Data != null;
                     ModLog.Info($"[World] Capture finished: {result}, {driver.Data?.Length ?? 0:N0} bytes");
+                    if (ok) LogGraph("host after capture");
                     onCaptured(ok ? driver.Data : null);
                 });
             }
@@ -46,6 +47,24 @@ namespace MbMultiplayer.Session
             {
                 ModLog.Error("[World] Capture failed", ex);
                 onCaptured(null);
+            }
+        }
+
+        /// <summary>Spike S5: logs the object graph numbering for comparing host and client.</summary>
+        public static void LogGraph(string label)
+        {
+            try
+            {
+                var graph = Replication.WorldGraph.Collect(Game.Current);
+                ModLog.Info($"[S5] Graph ({label}): {graph.Describe()}");
+                string file = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(ModLog.FilePath),
+                    $"graph-{label.Replace(' ', '-')}-{System.Diagnostics.Process.GetCurrentProcess().Id}.txt");
+                System.IO.File.WriteAllLines(file, graph.Objects.Select(o =>
+                    o.GetType().Name + (o is TaleWorlds.ObjectSystem.MBObjectBase mb ? " " + mb.StringId : "")));
+            }
+            catch (Exception ex)
+            {
+                ModLog.Error($"[S5] Graph collection failed ({label})", ex);
             }
         }
 

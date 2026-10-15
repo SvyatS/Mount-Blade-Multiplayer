@@ -326,6 +326,7 @@ namespace MbMultiplayer.Session
         public static void OnWorldLoaded()
         {
             if (Role != CoopRole.Client || _client == null || !_clientLoadStarted || _client.State != ClientState.Loading) return;
+            WorldSnapshot.LogGraph("client after load");
             _bindError = null;
             if (!PlayerBinding.BindOnLoad(_client.HeroId, out string error))
             {
