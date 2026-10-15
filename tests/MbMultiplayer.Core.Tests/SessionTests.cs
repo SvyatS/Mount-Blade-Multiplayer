@@ -102,6 +102,22 @@ namespace MbMultiplayer.Core.Tests
         }
 
         [Fact]
+        public void Compressible_world_round_trips()
+        {
+            // Campaign saves are highly compressible; random bytes above are not.
+            var bytes = new byte[3 * 1024 * 1024];
+            for (int i = 0; i < bytes.Length; i++) bytes[i] = (byte)(i % 7 == 0 ? i : 0);
+            var (_, port) = StartServer(new FakeWorld { Bytes = bytes });
+
+            ClientSession client = Connect(port, "dave");
+            byte[] received = null;
+            client.WorldReceived += (b, id) => received = b;
+            PumpUntil(() => received != null);
+
+            Assert.Equal(bytes, received);
+        }
+
+        [Fact]
         public void Mod_version_mismatch_is_rejected()
         {
             var (_, port) = StartServer(new FakeWorld { Bytes = new byte[10] });

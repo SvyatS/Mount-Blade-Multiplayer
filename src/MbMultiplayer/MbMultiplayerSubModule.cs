@@ -1,3 +1,4 @@
+using MbMultiplayer.Session;
 using MbMultiplayer.Spikes;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.Core;
@@ -7,16 +8,19 @@ namespace MbMultiplayer
 {
     public class MbMultiplayerSubModule : MBSubModuleBase
     {
+        private static readonly bool S1bSpikeEnabled = System.Environment.GetEnvironmentVariable("MBMP_S1B") == "1";
+
         protected override void OnSubModuleLoad()
         {
             base.OnSubModuleLoad();
-            ModLog.Info($"MbMultiplayer v0.0.1 loaded. Log file: {ModLog.FilePath}");
+            ModLog.Info($"MbMultiplayer {LocalPlayer.ModVersion} loaded. Log file: {ModLog.FilePath}");
+            CoopSession.AddMainMenuOptions();
         }
 
         protected override void OnBeforeInitialModuleScreenSetAsRoot()
         {
             base.OnBeforeInitialModuleScreenSetAsRoot();
-            ModLog.Show("MbMultiplayer v0.0.1 loaded");
+            ModLog.Show($"MbMultiplayer {LocalPlayer.ModVersion} loaded");
             if (!LoopbackNetworkSpike.IsEnabled)
             {
                 LoopbackNetworkSpike.TryStart();
@@ -41,12 +45,14 @@ namespace MbMultiplayer
                 TaleWorlds.Engine.Utilities.QuitGame();
             }
             DevAutomation.Tick();
+            CoopSession.Tick();
             LoopbackNetworkSpike.Tick();
             NativeNetworkSpike.Tick(dt);
         }
 
         protected override void OnSubModuleUnloaded()
         {
+            CoopSession.Shutdown();
             LoopbackNetworkSpike.Stop();
             NativeNetworkSpike.Stop();
             base.OnSubModuleUnloaded();
@@ -65,8 +71,8 @@ namespace MbMultiplayer
         {
             base.OnBeforeMissionBehaviorInitialize(mission);
 
-            // Spike S1b: only inside a campaign (not custom battle / multiplayer).
-            if (Campaign.Current != null)
+            // Spike S1b (MBMP_S1B=1): only inside a campaign (not custom battle / multiplayer).
+            if (S1bSpikeEnabled && Campaign.Current != null)
             {
                 mission.AddMissionBehavior(new CampaignTickDuringMissionSpike());
             }

@@ -224,9 +224,21 @@ namespace MbMultiplayer.Core.Session
                 return;
             }
 
-            int chunkCount = (world.Length + ChunkSize - 1) / ChunkSize;
-            var begin = new WorldBegin { WorldId = worldId ?? "", TotalBytes = world.Length, ChunkCount = chunkCount, Crc32 = Crc32.Compute(world) };
-            _log.Info($"Sending world '{begin.WorldId}' ({world.Length:N0} bytes, {chunkCount} chunks) to {waiting.Count} player(s)");
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            uint crc = Crc32.Compute(world);
+            byte[] compressed = Compression.Deflate(world);
+            int chunkCount = (compressed.Length + ChunkSize - 1) / ChunkSize;
+            var begin = new WorldBegin
+            {
+                WorldId = worldId ?? "",
+                TotalBytes = compressed.Length,
+                UncompressedBytes = world.Length,
+                ChunkCount = chunkCount,
+                Crc32 = crc,
+            };
+            _log.Info($"Sending world '{begin.WorldId}' ({world.Length:N0} bytes, compressed to {compressed.Length:N0} in {sw.ElapsedMilliseconds} ms, " +
+                      $"{chunkCount} chunks) to {waiting.Count} player(s)");
+            world = compressed;
 
             // Encode each chunk once and reuse it for every waiting player.
             var encoded = new List<NetDataWriter> { MessageCodec.Encode(begin) };

@@ -23,6 +23,9 @@ namespace MbMultiplayer.Core.Session
     /// </summary>
     public sealed class ClientSession
     {
+        /// <summary>Upper bound for a world snapshot; a campaign is ~33 MB uncompressed.</summary>
+        public const int MaxWorldBytes = 512 * 1024 * 1024;
+
         private readonly ITransport _transport;
         private readonly VersionInfo _version;
         private readonly ILog _log;
@@ -150,6 +153,13 @@ namespace MbMultiplayer.Core.Session
                     _stopRequested = true;
                     break;
                 case WorldBegin begin when State == ClientState.Downloading:
+                    if (begin.TotalBytes < 0 || begin.TotalBytes > MaxWorldBytes || begin.UncompressedBytes < 0 || begin.UncompressedBytes > MaxWorldBytes)
+                    {
+                        _log.Error($"World size out of range: {begin.TotalBytes:N0} / {begin.UncompressedBytes:N0} bytes");
+                        _stopRequested = true;
+                        SetState(ClientState.Disconnected);
+                        break;
+                    }
                     _worldHeader = begin;
                     _worldBuffer = new byte[begin.TotalBytes];
                     _chunksReceived = 0;
@@ -179,7 +189,21 @@ namespace MbMultiplayer.Core.Session
         {
             if (_chunksReceived < _worldHeader.ChunkCount) return;
 
-            uint crc = Crc32.Compute(_worldBuffer);
+            byte[] world;
+            try
+            {
+                world = Compression.Inflate(_worldBuffer, _worldHeader.UncompressedBytes);
+            }
+            catch (Exception ex)
+            {
+                _log.Error("World decompression failed", ex);
+                _stopRequested = true;
+                SetState(ClientState.Disconnected);
+                return;
+            }
+            _worldBuffer = null;
+
+            uint crc = Crc32.Compute(world);
             if (crc != _worldHeader.Crc32)
             {
                 _log.Error($"World checksum mismatch: expected {_worldHeader.Crc32:X8}, got {crc:X8}");
@@ -188,9 +212,9 @@ namespace MbMultiplayer.Core.Session
                 return;
             }
 
-            _log.Info("World received and verified");
+            _log.Info($"World received and verified ({_worldHeader.TotalBytes:N0} → {world.Length:N0} bytes)");
             SetState(ClientState.Loading);
-            WorldReceived?.Invoke(_worldBuffer, _worldHeader.WorldId);
+            WorldReceived?.Invoke(world, _worldHeader.WorldId);
         }
 
         private void Send(IMessage message)

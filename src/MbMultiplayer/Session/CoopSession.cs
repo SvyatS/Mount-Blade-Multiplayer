@@ -1,0 +1,302 @@
+using MbMultiplayer.Core;
+using MbMultiplayer.Core.Session;
+using MbMultiplayer.Core.Transport;
+using SandBox;
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.GameState;
+using TaleWorlds.Core;
+using TaleWorlds.Library;
+using TaleWorlds.MountAndBlade;
+using TaleWorlds.SaveSystem;
+
+namespace MbMultiplayer.Session
+{
+    internal enum CoopRole
+    {
+        None,
+        Host,
+        Client,
+    }
+
+    /// <summary>
+    /// Game-side owner of the session (M1): hosting from a save, joining by address, world transfer.
+    /// Everything runs on the main thread from <see cref="Tick"/>.
+    /// </summary>
+    internal static class CoopSession
+    {
+        public const int DefaultPort = 7777;
+        private static readonly string ConnectionKey = "mbmp/" + LocalPlayer.ModVersion;
+        private static readonly ILog Log = new ModLogAdapter();
+
+        private static ServerSession _server;
+        private static ClientSession _client;
+        private static ITransport _transport;
+
+        private static bool _hostStartPending;
+        private static Action<byte[], string> _pendingCapture;
+        private static byte[] _pendingWorld;
+        private static bool _clientLoadStarted;
+        private static string _resetReason;
+
+        public static CoopRole Role { get; private set; }
+
+        private static bool IsOnCampaignMap =>
+            Campaign.Current != null && GameStateManager.Current?.ActiveState is MapState;
+
+        private static bool IsInMainMenu => GameStateManager.Current?.ActiveState is InitialState;
+
+        // ---------------------------------------------------------------- Host
+
+        /// <summary>Loads the save, then opens the server once the campaign map is up.</summary>
+        public static void HostFromSave(SaveGameFileInfo save, bool skipCompatibilityPrompts = false)
+        {
+            if (Role != CoopRole.None) return;
+            Role = CoopRole.Host;
+            _hostStartPending = true;
+            ModLog.Info($"[Session] Hosting from save '{save.Name}'");
+
+            if (skipCompatibilityPrompts)
+            {
+                MBGameManager.StartNewGame(new SandBoxGameManager(MBSaveLoad.LoadSaveGameData(save.Name)));
+            }
+            else
+            {
+                SandBoxSaveHelper.TryLoadSave(save,
+                    loadResult => MBGameManager.StartNewGame(new SandBoxGameManager(loadResult)),
+                    () => Reset("host load cancelled"));
+            }
+        }
+
+        private static void StartServer()
+        {
+            _hostStartPending = false;
+            _transport = new LiteNetTransport(ConnectionKey);
+            string sessionName = $"{Hero.MainHero?.Name}";
+            _server = new ServerSession(_transport, LocalPlayer.Version, new HostWorldSource(), sessionName, Log);
+            _server.PlayerJoined += p => ModLog.Show($"{p.Name} joined (slot {p.Slot})");
+            _server.PlayerLeft += (p, reason) => ModLog.Show($"{p.Name} left: {reason}");
+
+            if (_server.Start(DefaultPort))
+            {
+                ModLog.Show($"Co-op server is open on port {DefaultPort}");
+            }
+            else
+            {
+                ModLog.Show($"Could not open port {DefaultPort}");
+                Reset("server start failed");
+            }
+        }
+
+        /// <summary>Defers captures until the host is on the campaign map (no saving inside missions).</summary>
+        private sealed class HostWorldSource : IWorldSource
+        {
+            public void CaptureWorld(Action<byte[], string> onCaptured) => _pendingCapture = onCaptured;
+        }
+
+        // ---------------------------------------------------------------- Client
+
+        public static void Join(string host, int port)
+        {
+            if (Role != CoopRole.None) return;
+            Role = CoopRole.Client;
+            _transport = new LiteNetTransport(ConnectionKey);
+            _client = new ClientSession(_transport, LocalPlayer.Version, LocalPlayer.PlayerId, LocalPlayer.Name, Log);
+            _client.StateChanged += OnClientStateChanged;
+            _client.WorldReceived += (bytes, id) => _pendingWorld = bytes;
+            ModLog.Show($"Connecting to {host}:{port}...");
+            _client.Connect(host, port);
+        }
+
+        private static void OnClientStateChanged(ClientState state)
+        {
+            switch (state)
+            {
+                case ClientState.Downloading:
+                    ModLog.Show($"Joined '{_client.SessionName}', downloading the world...");
+                    break;
+                case ClientState.Rejected:
+                    ModLog.Show($"Host refused: {_client.RejectInfo.Reason} ({_client.RejectInfo.Details})");
+                    _resetReason = "rejected";
+                    break;
+                case ClientState.Disconnected:
+                    ModLog.Show("Disconnected from host");
+                    _resetReason = "disconnected";
+                    break;
+            }
+        }
+
+        // ---------------------------------------------------------------- Tick
+
+        public static void Tick()
+        {
+            try
+            {
+                switch (Role)
+                {
+                    case CoopRole.Host:
+                        TickHost();
+                        break;
+                    case CoopRole.Client:
+                        TickClient();
+                        break;
+                }
+            }
+            catch (Exception ex)
+            {
+                ModLog.Error("[Session] Tick failed", ex);
+            }
+
+            // Deferred: resetting stops the transport, which must not happen inside its event dispatch.
+            if (_resetReason != null)
+            {
+                string reason = _resetReason;
+                _resetReason = null;
+                Reset(reason);
+            }
+        }
+
+        private static void TickHost()
+        {
+            if (_hostStartPending)
+            {
+                if (IsOnCampaignMap) StartServer();
+                return;
+            }
+
+            _server?.Poll();
+
+            if (_pendingCapture != null && IsOnCampaignMap)
+            {
+                Action<byte[], string> callback = _pendingCapture;
+                _pendingCapture = null;
+                string worldId = Campaign.Current.UniqueGameId ?? "";
+                WorldSnapshot.Capture(bytes => callback(bytes, worldId));
+            }
+        }
+
+        private static void TickClient()
+        {
+            _client?.Poll();
+            if (_client == null) return;
+
+            if (_pendingWorld != null && !_clientLoadStarted && IsInMainMenu)
+            {
+                _clientLoadStarted = true;
+                byte[] world = _pendingWorld;
+                _pendingWorld = null;
+                ModLog.Show($"World received ({world.Length / 1024:N0} KB), loading...");
+                if (!WorldSnapshot.StartLoading(world))
+                {
+                    ModLog.Show("Could not load the host's world");
+                    _client.Disconnect();
+                }
+                return;
+            }
+
+            if (_client.State == ClientState.Loading && _clientLoadStarted && IsOnCampaignMap)
+            {
+                _client.ReportLoaded();
+                ModLog.Show($"In the host's world (slot {_client.Slot}). Observer mode: the world is frozen until M2.");
+            }
+
+            if (_client.State == ClientState.InGame && Campaign.Current != null)
+            {
+                // M1 observer: the client must not simulate on its own, or its world drifts from the host's.
+                Campaign.Current.TimeControlMode = CampaignTimeControlMode.Stop;
+                Campaign.Current.SetTimeControlModeLock(true);
+            }
+        }
+
+        private static void Reset(string reason)
+        {
+            ModLog.Info($"[Session] Reset: {reason}");
+            Role = CoopRole.None;
+            _server = null;
+            _client = null;
+            _transport?.Stop();
+            _transport = null;
+            _hostStartPending = false;
+            _pendingCapture = null;
+            _pendingWorld = null;
+            _clientLoadStarted = false;
+            if (Campaign.Current != null)
+            {
+                Campaign.Current.SetTimeControlModeLock(false);
+            }
+        }
+
+        public static void Shutdown() => Reset("shutdown");
+
+        // ---------------------------------------------------------------- Main menu
+
+        public static void AddMainMenuOptions()
+        {
+            Module.CurrentModule.AddInitialStateOption(new InitialStateOption(
+                "MbMpHost", new TaleWorlds.Localization.TextObject("{=mbmp_host}Co-op: Host"), 3,
+                ShowHostDialog, () => (Role != CoopRole.None, null)));
+            Module.CurrentModule.AddInitialStateOption(new InitialStateOption(
+                "MbMpJoin", new TaleWorlds.Localization.TextObject("{=mbmp_join}Co-op: Join"), 4,
+                ShowJoinDialog, () => (Role != CoopRole.None, null)));
+        }
+
+        private static void ShowHostDialog()
+        {
+            SaveGameFileInfo[] saves = MBSaveLoad.GetSaveFiles();
+            if (saves.Length == 0)
+            {
+                InformationManager.DisplayMessage(new InformationMessage("No saves to host"));
+                return;
+            }
+
+            List<InquiryElement> elements = saves
+                .Take(30)
+                .Select(s => new InquiryElement(s, s.Name, null))
+                .ToList();
+            MBInformationManager.ShowMultiSelectionInquiry(new MultiSelectionInquiryData(
+                "Co-op: Host", "Choose a save to host. Other players join with your IP and port " + DefaultPort + ".",
+                elements, isExitShown: true, minSelectableOptionCount: 1, maxSelectableOptionCount: 1,
+                "Host", "Cancel",
+                selected => HostFromSave((SaveGameFileInfo)selected[0].Identifier),
+                _ => { }));
+        }
+
+        private static void ShowJoinDialog()
+        {
+            InformationManager.ShowTextInquiry(new TextInquiryData(
+                "Co-op: Join", "Host address (ip or ip:port)", true, true, "Join", "Cancel",
+                input =>
+                {
+                    if (TryParseAddress(input, out string host, out int port))
+                    {
+                        Join(host, port);
+                    }
+                    else
+                    {
+                        InformationManager.DisplayMessage(new InformationMessage("Invalid address: " + input));
+                    }
+                },
+                () => { },
+                defaultInputText: "127.0.0.1:" + DefaultPort));
+        }
+
+        public static bool TryParseAddress(string input, out string host, out int port)
+        {
+            host = null;
+            port = DefaultPort;
+            if (string.IsNullOrWhiteSpace(input)) return false;
+            string[] parts = input.Trim().Split(':');
+            host = parts[0];
+            return parts.Length == 1 || (parts.Length == 2 && int.TryParse(parts[1], out port) && port > 0 && port < 65536);
+        }
+
+        private sealed class ModLogAdapter : ILog
+        {
+            public void Info(string message) => ModLog.Info("[Net] " + message);
+
+            public void Error(string message, Exception ex = null) => ModLog.Error("[Net] " + message, ex);
+        }
+    }
+}

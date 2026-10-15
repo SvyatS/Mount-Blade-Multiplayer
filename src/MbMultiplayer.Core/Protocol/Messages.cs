@@ -108,13 +108,17 @@ namespace MbMultiplayer.Core.Protocol
         }
     }
 
-    /// <summary>Server → client: a world snapshot (campaign save) of TotalBytes follows in ChunkCount chunks.</summary>
+    /// <summary>
+    /// Server → client: a deflate-compressed world snapshot (campaign save) of TotalBytes follows in
+    /// ChunkCount chunks. Crc32 covers the uncompressed bytes.
+    /// </summary>
     public sealed class WorldBegin : IMessage
     {
         public MessageType Type => MessageType.WorldBegin;
 
         public string WorldId = "";
         public int TotalBytes;
+        public int UncompressedBytes;
         public int ChunkCount;
         public uint Crc32;
 
@@ -122,6 +126,7 @@ namespace MbMultiplayer.Core.Protocol
         {
             w.Put(WorldId);
             w.Put(TotalBytes);
+            w.Put(UncompressedBytes);
             w.Put(ChunkCount);
             w.Put(Crc32);
         }
@@ -130,6 +135,7 @@ namespace MbMultiplayer.Core.Protocol
         {
             WorldId = r.GetString();
             TotalBytes = r.GetInt();
+            UncompressedBytes = r.GetInt();
             ChunkCount = r.GetInt();
             Crc32 = r.GetUInt();
         }

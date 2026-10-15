@@ -18,6 +18,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\MbMultiplayer.Core\MbMultiplayer.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- Compile-time only; the game loads its own assemblies at runtime. -->
     <Reference Include="$(GameBin)\TaleWorlds.*.dll"
                Exclude="$(GameBin)\TaleWorlds.Native.dll;$(GameBin)\TaleWorlds.MountAndBlade.Multiplayer.Test.dll;$(GameBin)\TaleWorlds.Diamond.AccessProvider.*.dll;$(GameBin)\TaleWorlds.PlatformService.*.dll"
