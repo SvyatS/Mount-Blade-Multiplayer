@@ -28,8 +28,13 @@ namespace MbMultiplayer
         private static int _joinAttempts;
         private static TimeSpan _nextJoin = TimeSpan.Zero;
 
+        private static readonly string SaveAsAfterJoin = Environment.GetEnvironmentVariable("MBMP_SAVE_AS");
+        private static readonly bool TrySaveAsClient = Environment.GetEnvironmentVariable("MBMP_TRY_SAVE") == "1";
+        private static bool _inGameActionsDone;
+
         public static void Tick()
         {
+            TickInGame();
             if (_done || !(GameStateManager.Current?.ActiveState is InitialState)) return;
 
             try
@@ -72,6 +77,35 @@ namespace MbMultiplayer
             {
                 _done = true;
                 ModLog.Error("[Dev] Automation failed", ex);
+            }
+        }
+
+        /// <summary>
+        ///   MBMP_SAVE_AS=name  host: save the campaign under that name once a player is in the game.
+        ///   MBMP_TRY_SAVE=1    client: attempt a quick save once in the game (must be blocked).
+        /// </summary>
+        private static void TickInGame()
+        {
+            if (_inGameActionsDone || TaleWorlds.CampaignSystem.Campaign.Current == null) return;
+            try
+            {
+                if (SaveAsAfterJoin != null && CoopSession.Role == CoopRole.Host && CoopSession.PlayersInGame > 0)
+                {
+                    _inGameActionsDone = true;
+                    ModLog.Info($"[Dev] Saving the session as '{SaveAsAfterJoin}'");
+                    TaleWorlds.CampaignSystem.Campaign.Current.SaveHandler.SaveAs(SaveAsAfterJoin);
+                }
+                else if (TrySaveAsClient && CoopSession.IsClientInGame)
+                {
+                    _inGameActionsDone = true;
+                    ModLog.Info("[Dev] Client tries to quick save");
+                    TaleWorlds.CampaignSystem.Campaign.Current.SaveHandler.QuickSaveCurrentGame();
+                }
+            }
+            catch (Exception ex)
+            {
+                _inGameActionsDone = true;
+                ModLog.Error("[Dev] In-game automation failed", ex);
             }
         }
 

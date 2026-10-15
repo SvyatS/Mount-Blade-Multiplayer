@@ -14,7 +14,21 @@ namespace MbMultiplayer
         {
             base.OnSubModuleLoad();
             ModLog.Info($"MbMultiplayer {LocalPlayer.ModVersion} loaded. Log file: {ModLog.FilePath}");
+            try
+            {
+                new HarmonyLib.Harmony("mbmultiplayer").PatchAll(typeof(MbMultiplayerSubModule).Assembly);
+            }
+            catch (System.Exception ex)
+            {
+                ModLog.Error("Harmony patching failed", ex);
+            }
             CoopSession.AddMainMenuOptions();
+        }
+
+        public override void OnGameEnd(Game game)
+        {
+            CoopSession.OnGameEnded();
+            base.OnGameEnd(game);
         }
 
         protected override void OnBeforeInitialModuleScreenSetAsRoot()

@@ -91,4 +91,10 @@
 - Реестр «игрок → герой» хранится в `CoopPlayersBehavior` (`SyncData`, `Dictionary<string,string>` — штатный тип системы сохранений).
 - Протокол: `Welcome.NeedsCharacter` → `CreateCharacter` → `WorldBegin.HeroId`. Сервер не отдаёт снимок, начатый до создания героя (счётчик запросов).
 
+## D7. Harmony встроен в мод (2026-10-15)
+`Lib.Harmony 2.4.2` (`0Harmony.dll`) поставляется в `bin` модуля, без зависимости от модуля Bannerlord.Harmony. Причины:
+- одна установка для игрока;
+- совместимость с другими модами не цель (R25).
+Первое применение — запрет сохранений на клиенте (`Patches/ClientSavePatches.cs`): хост единственный владелец сохранений.
+
 **Тестовая инфраструктура.** Копии игры делят `Configs\engine_config.txt`. Флаг `safely_exited = 0` у работающей копии вызывает диалог «Safe Mode» у второй. `scripts/launch.ps1` ставит флаг в 1 перед запуском.

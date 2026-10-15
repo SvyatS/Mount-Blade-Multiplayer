@@ -184,6 +184,8 @@ namespace MbMultiplayer.Session
                 case ClientState.Disconnected:
                     ModLog.Show("Disconnected from host");
                     _resetReason = "disconnected";
+                    // The local copy of the host's world is useless without the host.
+                    _returnToMainMenu = Campaign.Current != null;
                     break;
             }
         }
@@ -216,6 +218,29 @@ namespace MbMultiplayer.Session
                 _resetReason = null;
                 Reset(reason);
             }
+
+            if (_returnToMainMenu)
+            {
+                _returnToMainMenu = false;
+                InformationManager.ShowInquiry(new InquiryData(
+                    "Co-op", "The connection to the host was lost. Returning to the main menu.",
+                    true, false, "OK", null, () => MBGameManager.EndGame(), null));
+            }
+        }
+
+        private static bool _returnToMainMenu;
+
+        /// <summary>Players currently in the game (host side).</summary>
+        public static int PlayersInGame => _server?.Players.Count(p => p.State == RemotePlayerState.InGame) ?? 0;
+
+        public static bool IsClientInGame => _client?.State == ClientState.InGame;
+
+        /// <summary>The local game ended (back to the main menu): the session ends with it.</summary>
+        public static void OnGameEnded()
+        {
+            if (Role == CoopRole.None) return;
+            if (Role == CoopRole.Client) _client?.Disconnect();
+            Reset(Role == CoopRole.Host ? "host left the game" : "client left the game");
         }
 
         private static void TickHost()
