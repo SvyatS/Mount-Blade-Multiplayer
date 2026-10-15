@@ -64,7 +64,7 @@ namespace MbMultiplayer.Session
 
             MobileParty party = MobilePartyHelper.SpawnLordParty(hero, home);
             KeepOnlyLeader(party, hero);
-            PlayerParties.TakeControl(party);
+            RemotePlayers.TakeControl(party);
             GiveGoldAction.ApplyBetweenCharacters(null, hero, StartingGold, disableNotification: true);
 
             ModLog.Info($"[Players] Created {hero.StringId} '{hero.Name}' of {culture.StringId}, clan {clan.StringId} '{clan.Name}', " +

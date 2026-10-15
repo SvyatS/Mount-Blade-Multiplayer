@@ -10,7 +10,7 @@ namespace MbMultiplayer.Patches
     /// Host side, temporary until encounters with remote players exist (decision of 2026-10-15):
     /// remote players' parties take part in no encounter. They stop at a settlement's gate instead of
     /// entering it, nobody (AI or the host) can start a battle with them, and the AI does not choose
-    /// them as targets. Their own AI makes no decisions (PlayerParties), like the host's main party.
+    /// them as targets. Their own AI makes no decisions (RemotePlayers), like the host's main party.
     /// </summary>
     [HarmonyPatch]
     internal static class RemotePartyPatches
@@ -18,30 +18,30 @@ namespace MbMultiplayer.Patches
         /// <summary>A remote party reaching its target (a settlement or a party) starts no encounter.</summary>
         [HarmonyPrefix]
         [HarmonyPatch(typeof(EncounterManager), nameof(EncounterManager.HandleEncounterForMobileParty))]
-        private static bool HandleEncounter(MobileParty mobileParty) => !PlayerParties.IsRemote(mobileParty);
+        private static bool HandleEncounter(MobileParty mobileParty) => !RemotePlayers.IsRemoteParty(mobileParty);
 
         /// <summary>Anyone reaching a remote party (AI or the host's main party) starts no encounter.</summary>
         [HarmonyPrefix]
         [HarmonyPatch(typeof(MobileParty), nameof(MobileParty.OnPartyInteraction))]
         private static bool PartyInteraction(MobileParty __instance, MobileParty engagingParty) =>
-            !PlayerParties.IsRemote(__instance) && !PlayerParties.IsRemote(engagingParty);
+            !RemotePlayers.IsRemoteParty(__instance) && !RemotePlayers.IsRemoteParty(engagingParty);
 
         /// <summary>Last line: no battle with a remote party, whoever starts it.</summary>
         [HarmonyPrefix]
         [HarmonyPatch(typeof(EncounterManager), nameof(EncounterManager.StartPartyEncounter))]
         private static bool StartPartyEncounter(PartyBase attackerParty, PartyBase defenderParty) =>
-            !PlayerParties.IsRemote(attackerParty) && !PlayerParties.IsRemote(defenderParty);
+            !RemotePlayers.IsRemoteParty(attackerParty) && !RemotePlayers.IsRemoteParty(defenderParty);
 
         [HarmonyPrefix]
         [HarmonyPatch(typeof(EncounterManager), nameof(EncounterManager.StartSettlementEncounter))]
-        private static bool StartSettlementEncounter(MobileParty attackerParty) => !PlayerParties.IsRemote(attackerParty);
+        private static bool StartSettlementEncounter(MobileParty attackerParty) => !RemotePlayers.IsRemoteParty(attackerParty);
 
         /// <summary>Like the main party: a remote party never takes the initiative (attack, flee) on its own.</summary>
         [HarmonyPostfix]
         [HarmonyPatch(typeof(DefaultMobilePartyAIModel), nameof(DefaultMobilePartyAIModel.ShouldPartyCheckInitiativeBehavior))]
         private static void CheckInitiative(MobileParty mobileParty, ref bool __result)
         {
-            if (__result && PlayerParties.IsRemote(mobileParty)) __result = false;
+            if (__result && RemotePlayers.IsRemoteParty(mobileParty)) __result = false;
         }
 
         /// <summary>
@@ -51,7 +51,7 @@ namespace MbMultiplayer.Patches
         /// </summary>
         [HarmonyPrefix]
         [HarmonyPatch(typeof(TaleWorlds.CampaignSystem.CampaignBehaviors.BarterBehaviors.DiplomaticBartersBehavior), "DailyTickClan")]
-        private static bool ClanDiplomacy(Clan clan) => !PlayerParties.IsRemoteClan(clan);
+        private static bool ClanDiplomacy(Clan clan) => !RemotePlayers.IsRemoteClan(clan);
 
         // Diagnostics: who stops a remote party besides its player? Finds more single-player assumptions.
         private static int _holdTraces;
@@ -60,9 +60,9 @@ namespace MbMultiplayer.Patches
         [HarmonyPatch(typeof(MobileParty), nameof(MobileParty.SetMoveModeHold))]
         private static void TraceHold(MobileParty __instance)
         {
-            if (_holdTraces >= 10 || !PlayerParties.IsRemote(__instance)) return;
+            if (_holdTraces >= 10 || !RemotePlayers.IsRemoteParty(__instance)) return;
             string trace = System.Environment.StackTrace;
-            if (trace.Contains("HostCommands") || trace.Contains("PlayerParties")) return;
+            if (trace.Contains("HostCommands") || trace.Contains("RemotePlayers")) return;
             _holdTraces++;
             ModLog.Info($"[Players] {__instance.StringId} stopped by the game:\n{trace}");
         }
@@ -73,7 +73,7 @@ namespace MbMultiplayer.Patches
         private static void BestInitiative(ref AiBehavior bestInitiativeBehavior, ref MobileParty bestInitiativeTargetParty,
                                            ref float bestInitiativeBehaviorScore)
         {
-            if (bestInitiativeBehavior == AiBehavior.EngageParty && PlayerParties.IsRemote(bestInitiativeTargetParty))
+            if (bestInitiativeBehavior == AiBehavior.EngageParty && RemotePlayers.IsRemoteParty(bestInitiativeTargetParty))
             {
                 bestInitiativeBehavior = AiBehavior.None;
                 bestInitiativeTargetParty = null;

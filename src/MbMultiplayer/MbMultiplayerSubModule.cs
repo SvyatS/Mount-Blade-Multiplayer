@@ -17,7 +17,9 @@ namespace MbMultiplayer
             Diagnostics.Watchdog.Start();
             try
             {
-                new HarmonyLib.Harmony("mbmultiplayer").PatchAll(typeof(MbMultiplayerSubModule).Assembly);
+                var harmony = new HarmonyLib.Harmony("mbmultiplayer");
+                harmony.PatchAll(typeof(MbMultiplayerSubModule).Assembly);
+                Patches.SinglePlayerGuards.Apply(harmony);
             }
             catch (System.Exception ex)
             {

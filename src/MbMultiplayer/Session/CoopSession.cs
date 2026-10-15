@@ -107,7 +107,7 @@ namespace MbMultiplayer.Session
                 ModLog.Show($"{p.Name} left: {reason}");
                 _hostReplicator?.RemovePlayer(p);
                 _stateReplicator?.OnPlayerLeft(p);
-                PlayerParties.OnPlayerLeft(p.HeroId);
+                RemotePlayers.OnPlayerLeft(p.HeroId);
             };
             _server.WorldSent += p => _stateReplicator?.OnWorldSent(p);
             _server.GameMessage += (p, m) =>
@@ -179,7 +179,7 @@ namespace MbMultiplayer.Session
                 if (hero != null)
                 {
                     CoopPlayersBehavior.Current.Assign(playerId, hero);
-                    PlayerParties.Refresh();
+                    RemotePlayers.Refresh();
                     ModLog.Show($"{spec.Name} of clan {spec.ClanName} has entered Calradia");
                 }
                 onDone(hero?.StringId, error);
@@ -299,7 +299,7 @@ namespace MbMultiplayer.Session
             _server?.Poll();
             if (Campaign.Current != null)
             {
-                PlayerParties.Tick();
+                RemotePlayers.Tick();
                 _hostReplicator?.Tick();
                 _stateReplicator?.Tick();
             }
@@ -404,7 +404,7 @@ namespace MbMultiplayer.Session
             _pendingHeroCreations.Clear();
             _pendingWorld = null;
             _clientLoadStarted = false;
-            PlayerParties.Clear();
+            RemotePlayers.Clear();
             Commands.ClientCommands.Attach(null);
             if (Campaign.Current != null)
             {

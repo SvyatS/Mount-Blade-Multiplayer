@@ -56,9 +56,9 @@ namespace MbMultiplayer.Session
             foreach (Hero hero in RemotePlayerHeroes())
             {
                 MobileParty party = hero.PartyBelongedTo;
-                if (party != null && party.LeaderHero == hero) PlayerParties.TakeControl(party);
+                if (party != null && party.LeaderHero == hero) RemotePlayers.TakeControl(party);
             }
-            PlayerParties.Refresh();
+            RemotePlayers.Refresh();
         }
     }
 }
