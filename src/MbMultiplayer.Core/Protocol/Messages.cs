@@ -21,6 +21,9 @@ namespace MbMultiplayer.Core.Protocol
         StateCheck = 24,
         CheckDetailRequest = 25,
         CheckDetail = 26,
+
+        // Player commands (M2.3)
+        MoveParty = 30,
     }
 
     public interface IMessage

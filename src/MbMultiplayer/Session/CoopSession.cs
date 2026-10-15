@@ -95,7 +95,7 @@ namespace MbMultiplayer.Session
             {
                 players.Assign(LocalPlayer.PlayerId, Hero.MainHero);
             }
-            players.DisableRemotePlayerAi();
+            players.TakeControlOfRemoteParties();
             _server.PlayerJoined += p =>
             {
                 ModLog.Show($"{p.Name} joined (slot {p.Slot})");
@@ -107,11 +107,20 @@ namespace MbMultiplayer.Session
                 ModLog.Show($"{p.Name} left: {reason}");
                 _hostReplicator?.RemovePlayer(p);
                 _stateReplicator?.OnPlayerLeft(p);
+                PlayerParties.OnPlayerLeft(p.HeroId);
             };
             _server.WorldSent += p => _stateReplicator?.OnWorldSent(p);
             _server.GameMessage += (p, m) =>
             {
-                if (m is Core.Replication.CheckDetailRequest request) _stateReplicator?.OnDetailRequest(p, request);
+                switch (m)
+                {
+                    case Core.Replication.CheckDetailRequest request:
+                        _stateReplicator?.OnDetailRequest(p, request);
+                        break;
+                    case Core.Commands.MoveParty move:
+                        Commands.HostCommands.OnMove(p, move);
+                        break;
+                }
             };
 
             if (_server.Start(DefaultPort))
@@ -170,6 +179,7 @@ namespace MbMultiplayer.Session
                 if (hero != null)
                 {
                     CoopPlayersBehavior.Current.Assign(playerId, hero);
+                    PlayerParties.Refresh();
                     ModLog.Show($"{spec.Name} of clan {spec.ClanName} has entered Calradia");
                 }
                 onDone(hero?.StringId, error);
@@ -285,9 +295,11 @@ namespace MbMultiplayer.Session
                 return;
             }
 
+            Patches.HostAiTickPatches.EnsureThought();
             _server?.Poll();
             if (Campaign.Current != null)
             {
+                PlayerParties.Tick();
                 _hostReplicator?.Tick();
                 _stateReplicator?.Tick();
             }
@@ -339,6 +351,8 @@ namespace MbMultiplayer.Session
                     return;
                 }
                 _client.ReportLoaded();
+                ClientSession client = _client;
+                Commands.ClientCommands.Attach(command => client.Send(command, Delivery.ReliableOrdered));
                 ModLog.Show($"You are {Hero.MainHero.Name} of clan {Clan.PlayerClan.Name} (slot {_client.Slot}).");
             }
 
@@ -347,6 +361,7 @@ namespace MbMultiplayer.Session
             {
                 _clientReplicator?.Tick(dt);
                 _stateApplier?.Tick();
+                Commands.ClientCommands.Tick();
             }
         }
 
@@ -389,6 +404,8 @@ namespace MbMultiplayer.Session
             _pendingHeroCreations.Clear();
             _pendingWorld = null;
             _clientLoadStarted = false;
+            PlayerParties.Clear();
+            Commands.ClientCommands.Attach(null);
             if (Campaign.Current != null)
             {
                 Campaign.Current.SetTimeControlModeLock(false);

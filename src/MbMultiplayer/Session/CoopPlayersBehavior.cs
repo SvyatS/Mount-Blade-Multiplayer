@@ -48,19 +48,17 @@ namespace MbMultiplayer.Session
             _heroByPlayer.Values.Select(FindHeroById).Where(h => h != null && h != Hero.MainHero);
 
         /// <summary>
-        /// Parties of remote players must never be driven by the AI: they move only by their owner's
-        /// commands (M2). Until then they stand still.
+        /// Parties of remote players are never driven by the AI: they move only by their owner's
+        /// commands (M2.3) and stand still while the owner is away.
         /// </summary>
-        public void DisableRemotePlayerAi()
+        public void TakeControlOfRemoteParties()
         {
             foreach (Hero hero in RemotePlayerHeroes())
             {
                 MobileParty party = hero.PartyBelongedTo;
-                if (party != null && party.LeaderHero == hero && !party.Ai.IsDisabled)
-                {
-                    party.Ai.DisableAi();
-                }
+                if (party != null && party.LeaderHero == hero) PlayerParties.TakeControl(party);
             }
+            PlayerParties.Refresh();
         }
     }
 }

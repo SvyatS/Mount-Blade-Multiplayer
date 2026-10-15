@@ -26,6 +26,7 @@ namespace MbMultiplayer.Replication.State
             "Campaign.MapStateData",
             "Campaign._isMainPartyWaiting",
             "Campaign.LastTimeControlMode",
+            "Campaign._cameraFollowParty",
 
             // Object-manager bookkeeping, set locally by registration (the loader changes it).
             "MBObjectBase.IsRegistered",

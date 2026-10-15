@@ -1,0 +1,75 @@
+using LiteNetLib.Utils;
+using MbMultiplayer.Core.Commands;
+using MbMultiplayer.Core.Protocol;
+using Xunit;
+
+namespace MbMultiplayer.Core.Tests
+{
+    public sealed class CommandTests
+    {
+        private static MoveParty RoundTrip(MoveParty command) =>
+            (MoveParty)MessageCodec.Decode(new NetDataReader(MessageCodec.Encode(command)));
+
+        [Fact]
+        public void Point_order_round_trips()
+        {
+            var sent = new MoveParty { Kind = MoveKind.GoToPoint, X = 123.25f, Y = -4.5f, OnLand = false, Navigation = 1, NoPath = true };
+            MoveParty got = RoundTrip(sent);
+            Assert.Equal(MoveKind.GoToPoint, got.Kind);
+            Assert.Equal(sent.X, got.X);
+            Assert.Equal(sent.Y, got.Y);
+            Assert.False(got.OnLand);
+            Assert.True(got.NoPath);
+            Assert.Equal(1, got.Navigation);
+            Assert.Equal("", got.TargetId);
+        }
+
+        [Fact]
+        public void Target_order_round_trips_without_a_point()
+        {
+            var sent = new MoveParty { Kind = MoveKind.GoToSettlement, TargetId = "town_V1", TargetPort = true, Navigation = 3 };
+            NetDataWriter encoded = MessageCodec.Encode(sent);
+            MoveParty got = RoundTrip(sent);
+            Assert.Equal(MoveKind.GoToSettlement, got.Kind);
+            Assert.Equal("town_V1", got.TargetId);
+            Assert.True(got.TargetPort);
+            Assert.Equal(3, got.Navigation);
+
+            var hold = MessageCodec.Encode(new MoveParty { Kind = MoveKind.Hold });
+            Assert.Equal(2 + 3, hold.Length); // type + kind + flags + navigation
+            Assert.True(encoded.Length > hold.Length);
+        }
+
+        [Fact]
+        public void Unknown_kind_is_a_protocol_error()
+        {
+            NetDataWriter w = MessageCodec.Encode(new MoveParty { Kind = MoveKind.Hold });
+            w.Data[2] = 99;
+            Assert.Throws<ProtocolException>(() => MessageCodec.Decode(new NetDataReader(w)));
+        }
+
+        [Fact]
+        public void Throttle_limits_points_and_always_delivers_the_latest()
+        {
+            var throttle = new CommandThrottle();
+            MoveParty Point(float x) => new MoveParty { Kind = MoveKind.GoToPoint, X = x };
+
+            Assert.NotNull(throttle.Offer(Point(1), 0.00));
+            Assert.Null(throttle.Offer(Point(2), 0.02));
+            Assert.Null(throttle.Offer(Point(3), 0.04));
+            Assert.Null(throttle.Poll(0.05));
+            Assert.Equal(3, throttle.Poll(0.11).X);
+            Assert.Null(throttle.Poll(0.30)); // nothing pending
+        }
+
+        [Fact]
+        public void Non_point_orders_are_immediate_and_supersede_a_pending_point()
+        {
+            var throttle = new CommandThrottle();
+            Assert.NotNull(throttle.Offer(new MoveParty { Kind = MoveKind.GoToPoint }, 0.0));
+            Assert.Null(throttle.Offer(new MoveParty { Kind = MoveKind.GoToPoint, X = 5 }, 0.01));
+            Assert.Equal(MoveKind.Hold, throttle.Offer(new MoveParty { Kind = MoveKind.Hold }, 0.02).Kind);
+            Assert.Null(throttle.Poll(1.0));
+        }
+    }
+}

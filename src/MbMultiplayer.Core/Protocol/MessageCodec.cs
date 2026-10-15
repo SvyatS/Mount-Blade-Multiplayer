@@ -31,6 +31,7 @@ namespace MbMultiplayer.Core.Protocol
             [MessageType.StateCheck] = () => new Replication.StateCheck(),
             [MessageType.CheckDetailRequest] = () => new Replication.CheckDetailRequest(),
             [MessageType.CheckDetail] = () => new Replication.CheckDetail(),
+            [MessageType.MoveParty] = () => new Commands.MoveParty(),
         };
 
         public static void Register(MessageType type, Func<IMessage> factory)
