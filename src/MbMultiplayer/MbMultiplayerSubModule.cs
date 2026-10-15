@@ -20,6 +20,7 @@ namespace MbMultiplayer
                 var harmony = new HarmonyLib.Harmony("mbmultiplayer");
                 harmony.PatchAll(typeof(MbMultiplayerSubModule).Assembly);
                 Patches.SinglePlayerGuards.Apply(harmony);
+                Patches.ClientWorldPatches.Apply(harmony);
             }
             catch (System.Exception ex)
             {

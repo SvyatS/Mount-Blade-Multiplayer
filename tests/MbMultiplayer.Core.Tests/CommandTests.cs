@@ -49,6 +49,19 @@ namespace MbMultiplayer.Core.Tests
         }
 
         [Fact]
+        public void Settlement_command_round_trips_and_rejects_unknown_kinds()
+        {
+            var sent = new SettlementCommand { Kind = SettlementCommandKind.Leave, SettlementId = "town_V3" };
+            var got = (SettlementCommand)MessageCodec.Decode(new NetDataReader(MessageCodec.Encode(sent)));
+            Assert.Equal(SettlementCommandKind.Leave, got.Kind);
+            Assert.Equal("town_V3", got.SettlementId);
+
+            NetDataWriter w = MessageCodec.Encode(sent);
+            w.Data[2] = 0;
+            Assert.Throws<ProtocolException>(() => MessageCodec.Decode(new NetDataReader(w)));
+        }
+
+        [Fact]
         public void Throttle_limits_points_and_always_delivers_the_latest()
         {
             var throttle = new CommandThrottle();

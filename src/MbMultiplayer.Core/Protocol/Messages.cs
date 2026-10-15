@@ -24,6 +24,7 @@ namespace MbMultiplayer.Core.Protocol
 
         // Player commands (M2.3)
         MoveParty = 30,
+        SettlementCommand = 31,
     }
 
     public interface IMessage

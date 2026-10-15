@@ -120,6 +120,9 @@ namespace MbMultiplayer.Session
                     case Core.Commands.MoveParty move:
                         Commands.HostCommands.OnMove(p, move);
                         break;
+                    case Core.Commands.SettlementCommand settlement:
+                        Commands.HostCommands.OnSettlement(p, settlement);
+                        break;
                 }
             };
 
@@ -356,6 +359,7 @@ namespace MbMultiplayer.Session
                 _client.ReportLoaded();
                 ClientSession client = _client;
                 Commands.ClientCommands.Attach(command => client.Send(command, Delivery.ReliableOrdered));
+                ClientEncounters.Attach(command => client.Send(command, Delivery.ReliableOrdered));
                 ModLog.Show($"You are {Hero.MainHero.Name} of clan {Clan.PlayerClan.Name} (slot {_client.Slot}).");
             }
 
@@ -365,6 +369,7 @@ namespace MbMultiplayer.Session
                 _clientReplicator?.Tick(dt);
                 _stateApplier?.Tick();
                 Commands.ClientCommands.Tick();
+                ClientEncounters.Tick();
             }
         }
 
@@ -409,6 +414,7 @@ namespace MbMultiplayer.Session
             _clientLoadStarted = false;
             RemotePlayers.Clear();
             Commands.ClientCommands.Attach(null);
+            ClientEncounters.Attach(null);
             if (Campaign.Current != null)
             {
                 Campaign.Current.SetTimeControlModeLock(false);

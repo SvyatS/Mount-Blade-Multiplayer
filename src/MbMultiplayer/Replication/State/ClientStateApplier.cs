@@ -199,7 +199,7 @@ namespace MbMultiplayer.Replication.State
             foreach (object touched in _touchedThisBatch)
             {
                 IndexRoster(touched); // its array may have been replaced
-                if (touched is TaleWorlds.CampaignSystem.Roster.ItemRoster items) DiagnoseItemRoster(items, batch.Sequence);
+                DiagnoseRoster(touched, batch.Sequence);
                 Materializer.RefreshRoster(touched);
             }
             _touchedThisBatch.Clear();
@@ -239,16 +239,38 @@ namespace MbMultiplayer.Replication.State
 
         private int _rosterDiagnostics;
 
-        /// <summary>Diagnostics: an item roster whose counted elements include an empty one (NRE in its stats).</summary>
-        private void DiagnoseItemRoster(TaleWorlds.CampaignSystem.Roster.ItemRoster roster, uint sequence)
+        /// <summary>
+        /// Diagnostics: a roster whose counted elements include an empty one (an item without item, a
+        /// troop without character, a hero character without hero) — an NRE in its cached stats.
+        /// </summary>
+        private void DiagnoseRoster(object roster, uint sequence)
         {
             if (_rosterDiagnostics >= 10) return;
-            var data = (TaleWorlds.Core.ItemRosterElement[])ItemRosterData.GetValue(roster);
-            int count = roster.Count;
+            Array data;
+            int count;
+            Func<int, bool> isEmpty;
+            if (roster is TaleWorlds.CampaignSystem.Roster.ItemRoster items)
+            {
+                var elements = (TaleWorlds.Core.ItemRosterElement[])ItemRosterData.GetValue(items);
+                data = elements;
+                count = items.Count;
+                isEmpty = i => elements[i].EquipmentElement.Item == null;
+            }
+            else if (roster is TaleWorlds.CampaignSystem.Roster.TroopRoster troops)
+            {
+                var elements = (TaleWorlds.CampaignSystem.Roster.TroopRosterElement[])TroopRosterData.GetValue(troops);
+                data = elements;
+                count = troops.Count;
+                isEmpty = i => elements[i].Character == null || (elements[i].Character.IsHero && elements[i].Character.HeroObject == null);
+            }
+            else
+            {
+                return;
+            }
             var empty = new List<int>();
             for (int i = 0; i < count && data != null && i < data.Length; i++)
             {
-                if (data[i].EquipmentElement.Item == null) empty.Add(i);
+                if (isEmpty(i)) empty.Add(i);
             }
             if (data != null && empty.Count == 0 && count <= data.Length) return;
             _rosterDiagnostics++;
@@ -262,7 +284,7 @@ namespace MbMultiplayer.Replication.State
                     SendToHost(new CheckDetailRequest { Containers = true, Start = (uint)(arrayId / StateCheck.BlockSize * StateCheck.BlockSize), Mask = 1u << (arrayId % StateCheck.BlockSize) });
                 }
             }
-            ModLog.Error($"[State] Item roster #{(_objectIds.TryGetValue(roster, out int rid) ? rid : -1)} in batch {sequence}: count {count}, " +
+            ModLog.Error($"[State] {roster.GetType().Name} #{(_objectIds.TryGetValue(roster, out int rid) ? rid : -1)} in batch {sequence}: count {count}, " +
                          $"array #{arrayId} length {data?.Length.ToString() ?? "null"}, empty elements at [{string.Join(",", empty.Take(10))}], " +
                          $"owner {OwnerOfObject(roster)}");
         }

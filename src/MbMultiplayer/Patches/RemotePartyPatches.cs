@@ -8,17 +8,26 @@ namespace MbMultiplayer.Patches
 {
     /// <summary>
     /// Host side, temporary until encounters with remote players exist (decision of 2026-10-15):
-    /// remote players' parties take part in no encounter. They stop at a settlement's gate instead of
-    /// entering it, nobody (AI or the host) can start a battle with them, and the AI does not choose
-    /// them as targets. Their own AI makes no decisions (RemotePlayers), like the host's main party.
+    /// remote players' parties take part in no game encounter. They enter settlements through
+    /// RemoteEncounters (M2.5) and otherwise stop at the gate; nobody (AI or the host) can start a
+    /// battle with them, and the AI does not choose them as targets. Their own AI makes no decisions
+    /// (RemotePlayers), like the host's main party.
     /// </summary>
     [HarmonyPatch]
     internal static class RemotePartyPatches
     {
-        /// <summary>A remote party reaching its target (a settlement or a party) starts no encounter.</summary>
+        /// <summary>
+        /// A remote party reaching its target starts no game encounter: it enters a settlement it may
+        /// enter (RemoteEncounters), and otherwise stops.
+        /// </summary>
         [HarmonyPrefix]
         [HarmonyPatch(typeof(EncounterManager), nameof(EncounterManager.HandleEncounterForMobileParty))]
-        private static bool HandleEncounter(MobileParty mobileParty) => !RemotePlayers.IsRemoteParty(mobileParty);
+        private static bool HandleEncounter(MobileParty mobileParty, float dt)
+        {
+            if (!RemotePlayers.IsRemoteParty(mobileParty)) return true;
+            RemoteEncounters.Handle(mobileParty, dt);
+            return false;
+        }
 
         /// <summary>Anyone reaching a remote party (AI or the host's main party) starts no encounter.</summary>
         [HarmonyPrefix]

@@ -25,6 +25,14 @@ namespace MbMultiplayer.Commands
             else if (_logged++ < 50) ModLog.Info($"[Commands] {player.Name}: {command}");
         }
 
+        public static void OnSettlement(RemotePlayer player, SettlementCommand command)
+        {
+            Hero hero = CoopPlayersBehavior.FindHeroById(player.HeroId);
+            MobileParty party = hero?.PartyBelongedTo;
+            string error = party == null || party.LeaderHero != hero ? "the player leads no party" : RemoteEncounters.Apply(party, command);
+            ModLog.Info($"[Commands] {player.Name}: {command}{(error != null ? " refused: " + error : "")}");
+        }
+
         private static string Apply(RemotePlayer player, MoveParty command)
         {
             Hero hero = CoopPlayersBehavior.FindHeroById(player.HeroId);

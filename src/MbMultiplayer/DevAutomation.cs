@@ -98,12 +98,15 @@ namespace MbMultiplayer
         }
 
         /// <summary>
-        /// MBMP_CLIENT_MOVE=1 (client): exercises M2.3 through the same calls the map UI makes — go to
-        /// the nearest other town, chase a moving party, go to a point, hold — and logs the main party's progress.
+        /// MBMP_CLIENT_MOVE=1 (client): exercises M2.3 and M2.5 through the same calls the UI makes —
+        /// go to the nearest other town, wait for its menu, choose Leave, chase a moving party, go to a
+        /// point, hold — and logs the main party's progress.
         /// </summary>
         private static readonly bool ClientMove = Environment.GetEnvironmentVariable("MBMP_CLIENT_MOVE") == "1";
-        private static double _moveStart = -1, _nextMoveLog;
+        private static double _moveStart = -1, _nextMoveLog, _stepAt;
         private static int _moveStep;
+
+        private static string CurrentMenu => TaleWorlds.CampaignSystem.Campaign.Current.CurrentMenuContext?.GameMenu?.StringId;
         private static TaleWorlds.CampaignSystem.Settlements.Settlement _moveTown;
         private static TaleWorlds.CampaignSystem.Party.MobileParty _moveTarget;
 
@@ -126,10 +129,36 @@ namespace MbMultiplayer
                 ModLog.Info($"[Dev] Move: go to {_moveTown?.StringId} ({_moveTown?.Name}), {Math.Sqrt(_moveTown?.GatePosition.DistanceSquared(party.Position) ?? 0):F1} away");
                 if (_moveTown != null) party.SetMoveGoToSettlement(_moveTown, TaleWorlds.CampaignSystem.Party.MobileParty.NavigationType.Default, false);
             }
-            else if (_moveStep == 1 && t >= 65)
+            else if (_moveStep == 1 && party.CurrentSettlement == _moveTown && CurrentMenu == "town")
+            {
+                _moveStep = 10;
+                _stepAt = t;
+                ModLog.Info($"[Dev] Move: in {party.CurrentSettlement.StringId}, menu '{CurrentMenu}' with options " +
+                            string.Join(", ", TaleWorlds.CampaignSystem.Campaign.Current.CurrentMenuContext.GameMenu.MenuOptions
+                                .Select(o => $"{o.IdString}{(o.IsEnabled ? "" : "(off)")}")));
+            }
+            else if (_moveStep == 1 && t >= 240)
+            {
+                _moveStep = 11;
+                _stepAt = t;
+                ModLog.Error($"[Dev] Move: no town menu after {t:F0}s (settlement {party.CurrentSettlement?.StringId ?? "-"}, menu {CurrentMenu ?? "-"})");
+            }
+            else if (_moveStep == 10 && t >= _stepAt + 10)
+            {
+                // Choose Leave like the player would: the option's own consequence.
+                _moveStep = 11;
+                _stepAt = t;
+                var context = TaleWorlds.CampaignSystem.Campaign.Current.CurrentMenuContext;
+                var leave = context?.GameMenu.MenuOptions.FirstOrDefault(o => o.IdString == "town_leave");
+                ModLog.Info($"[Dev] Move: choose {leave?.IdString ?? "<no leave option>"}");
+                leave?.RunConsequence(context);
+            }
+            else if (_moveStep == 11 && party.CurrentSettlement == null && t >= _stepAt + 2)
             {
                 // A moving target needs the host's AI ticks to be followed.
                 _moveStep = 2;
+                _stepAt = t;
+                ModLog.Info($"[Dev] Move: left the town, menu {CurrentMenu ?? "-"}");
                 _moveTarget = TaleWorlds.CampaignSystem.Party.MobileParty.All
                     .Where(p => p != party && p.IsActive && p.CurrentSettlement == null && p.IsMoving && (p.IsVillager || p.IsCaravan || p.IsLordParty))
                     .OrderBy(p => p.Position.DistanceSquared(party.Position))
@@ -137,14 +166,14 @@ namespace MbMultiplayer
                 ModLog.Info($"[Dev] Move: engage {_moveTarget?.StringId} ({_moveTarget?.Name})");
                 if (_moveTarget != null) party.SetMoveEngageParty(_moveTarget, TaleWorlds.CampaignSystem.Party.MobileParty.NavigationType.Default);
             }
-            else if (_moveStep == 2 && t >= 105)
+            else if (_moveStep == 2 && t >= _stepAt + 30)
             {
                 _moveStep = 3;
                 var target = new TaleWorlds.CampaignSystem.CampaignVec2(party.Position.ToVec2() + new TaleWorlds.Library.Vec2(4f, 4f), true);
                 ModLog.Info($"[Dev] Move: go to point {target.X:F1},{target.Y:F1}");
                 party.SetMoveGoToPoint(target, TaleWorlds.CampaignSystem.Party.MobileParty.NavigationType.Default);
             }
-            else if (_moveStep == 3 && t >= 120)
+            else if (_moveStep == 3 && t >= _stepAt + 45)
             {
                 _moveStep = 4;
                 ModLog.Info("[Dev] Move: hold");
