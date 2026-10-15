@@ -52,6 +52,11 @@ namespace MbMultiplayer.Session
             else
             {
                 Log($"{party.StringId} stays outside {settlement.StringId}: {refusal}");
+                // The player sees the gate menu, as the game shows it to a party it keeps outside.
+                if (settlement.IsTown || settlement.IsCastle)
+                {
+                    CoopSession.SendToHero(party.LeaderHero, new PartyMeeting { Kind = MeetingKind.Gate, TargetId = settlement.StringId });
+                }
             }
             // In the settlement the player is in its menu; outside, the party waits at the gate.
             party.SetMoveModeHold();
@@ -79,11 +84,15 @@ namespace MbMultiplayer.Session
 
         private static int _refusedLogged;
 
+        /// <summary>Test hook (host): keep remote parties out of castles, to see the gate menu.</summary>
+        private static readonly bool DenyCastles = System.Environment.GetEnvironmentVariable("MBMP_DENY_CASTLES") == "1";
+
         private static string CanEnter(MobileParty party, Settlement settlement)
         {
             if (!settlement.IsTown && !settlement.IsCastle && !settlement.IsVillage) return "not a town, castle or village";
             if (settlement.IsUnderSiege || settlement.IsUnderRaid || settlement.Party.MapEvent != null) return "under attack";
             if (FactionManager.IsAtWarAgainstFaction(party.MapFaction, settlement.MapFaction)) return "hostile";
+            if (DenyCastles && settlement.IsCastle) return "castles denied for testing (MBMP_DENY_CASTLES)";
 
             SettlementAccessModel.AccessDetails access;
             PlayerContext.Scope scope = PlayerContext.Enter(party.LeaderHero);

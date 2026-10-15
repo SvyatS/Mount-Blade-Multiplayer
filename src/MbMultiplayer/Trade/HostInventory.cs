@@ -1,6 +1,7 @@
 using HarmonyLib;
 using Helpers;
 using MbMultiplayer.Core.Commands;
+using MbMultiplayer.Core.Protocol;
 using MbMultiplayer.Core.Session;
 using MbMultiplayer.Session;
 using System;
@@ -45,9 +46,9 @@ namespace MbMultiplayer.Trade
 
         private const int MaxAmount = 100000;
 
-        public static InventoryResult Apply(RemotePlayer player, InventoryCommand command, List<object> touched)
+        public static CommandResult Apply(RemotePlayer player, InventoryCommand command, List<object> touched)
         {
-            var result = new InventoryResult { Sequence = command.Sequence };
+            var result = new CommandResult { For = MessageType.InventoryCommand, Sequence = command.Sequence };
             Hero hero = CoopPlayersBehavior.FindHeroById(player.HeroId);
             MobileParty party = hero?.PartyBelongedTo;
             string error = party == null || party.LeaderHero != hero ? "the player leads no party"
@@ -80,6 +81,7 @@ namespace MbMultiplayer.Trade
             if (error == null) error = Run(hero, party, settlement, trader, command, transfers, out result.Total);
 
             result.Applied = error == null;
+            if (result.Applied) result.Count = command.Transfers.Count;
             result.Error = error ?? "";
             if (result.Applied) CollectTouched(hero, party, settlement, trader, touched);
             return result;

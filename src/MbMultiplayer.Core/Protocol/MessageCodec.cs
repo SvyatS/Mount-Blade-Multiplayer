@@ -34,8 +34,9 @@ namespace MbMultiplayer.Core.Protocol
             [MessageType.MoveParty] = () => new Commands.MoveParty(),
             [MessageType.SettlementCommand] = () => new Commands.SettlementCommand(),
             [MessageType.InventoryCommand] = () => new Commands.InventoryCommand(),
-            [MessageType.InventoryResult] = () => new Commands.InventoryResult(),
+            [MessageType.CommandResult] = () => new Commands.CommandResult(),
             [MessageType.PartyMeeting] = () => new Commands.PartyMeeting(),
+            [MessageType.RecruitCommand] = () => new Commands.RecruitCommand(),
         };
 
         public static void Register(MessageType type, Func<IMessage> factory)

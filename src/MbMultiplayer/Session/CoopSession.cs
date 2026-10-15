@@ -129,6 +129,9 @@ namespace MbMultiplayer.Session
                     case Core.Commands.PartyMeeting meeting:
                         Commands.HostCommands.OnMeeting(p, meeting);
                         break;
+                    case Core.Commands.RecruitCommand recruit:
+                        Commands.HostCommands.OnRecruit(p, recruit, reply => _server?.Send(p, reply));
+                        break;
                 }
             };
 
@@ -225,7 +228,11 @@ namespace MbMultiplayer.Session
                     if (Trade.ClientInventory.IsEditing || _heldState.Count > 0) _heldState.Enqueue(m);
                     else ApplyState(m);
                 }
-                else if (m is Core.Commands.InventoryResult result) Trade.ClientInventory.OnResult(result);
+                else if (m is Core.Commands.CommandResult result)
+                {
+                    if (result.For == MessageType.RecruitCommand) Trade.ClientRecruitment.OnResult(result);
+                    else Trade.ClientInventory.OnResult(result);
+                }
                 else if (m is Core.Commands.PartyMeeting meeting) ClientEncounters.OnMeeting(meeting);
                 else _clientReplicator?.OnMessage(m);
             };
@@ -400,6 +407,7 @@ namespace MbMultiplayer.Session
                 Commands.ClientCommands.Attach(command => client.Send(command, Delivery.ReliableOrdered));
                 ClientEncounters.Attach(command => client.Send(command, Delivery.ReliableOrdered));
                 Trade.ClientInventory.Attach(command => client.Send(command, Delivery.ReliableOrdered));
+                Trade.ClientRecruitment.Attach(command => client.Send(command, Delivery.ReliableOrdered));
                 ModLog.Show($"You are {Hero.MainHero.Name} of clan {Clan.PlayerClan.Name} (slot {_client.Slot}).");
             }
 
@@ -458,6 +466,7 @@ namespace MbMultiplayer.Session
             Commands.ClientCommands.Attach(null);
             ClientEncounters.Attach(null);
             Trade.ClientInventory.Attach(null);
+            Trade.ClientRecruitment.Attach(null);
             _heldState.Clear();
             if (Campaign.Current != null)
             {

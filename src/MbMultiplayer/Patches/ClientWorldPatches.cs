@@ -23,8 +23,16 @@ namespace MbMultiplayer.Patches
     /// </summary>
     internal static class ClientWorldPatches
     {
-        /// <summary>Menu options a client can use so far: leaving a town, castle or village; its market.</summary>
-        private static readonly HashSet<string> AllowedOptions = new HashSet<string> { "town_leave", "leave", "trade" };
+        /// <summary>
+        /// Menu options a client can use so far: leaving a town, castle or village; its market and
+        /// volunteers; waiting there; leaving the gate of a town or castle it may not enter.
+        /// </summary>
+        private static readonly HashSet<string> AllowedOptions = new HashSet<string>
+        {
+            "town_leave", "leave", "trade", "recruit_volunteers",
+            "town_wait", "village_wait", "wait_leave",
+            "town_outside_leave",
+        };
 
         private static readonly TextObject NotYet = new TextObject("{=mbmp_not_yet}Not available in co-op yet");
         private static readonly Action<GameMenuOption, TextObject> SetTooltip =
@@ -55,6 +63,15 @@ namespace MbMultiplayer.Patches
                     ModLog.Error($"[Client] Could not guard {method.DeclaringType?.Name}.{method.Name}", ex);
                 }
             }
+            // Waiting in a village: the game walks the party out of the village while it waits; a
+            // client's party stays in (leaving would be an order to the host and close the menu).
+            harmony.Patch(AccessTools.Method(AccessTools.TypeByName("TaleWorlds.CampaignSystem.CampaignBehaviors.PlayerTownVisitCampaignBehavior"),
+                                             "game_menu_wait_village_on_consequence"),
+                          prefix: new HarmonyMethod(AccessTools.Method(typeof(ClientWorldPatches), nameof(WaitInVillage))));
+            // At a gate the host decided the party stays outside; the gate menu must not switch to the
+            // inside menu because the client's own access check disagrees (e.g. a besieged ally).
+            harmony.Patch(AccessTools.Method(typeof(GameMenu), nameof(GameMenu.SwitchToMenu), new[] { typeof(string) }),
+                          prefix: new HarmonyMethod(AccessTools.Method(typeof(ClientWorldPatches), nameof(StayAtGate))));
             // Battles start on the host (M4); a client's encounter never starts one itself.
             harmony.Patch(AccessTools.Method(typeof(PlayerEncounter), nameof(PlayerEncounter.StartBattle)), prefix: block);
             harmony.Patch(AccessTools.Method(typeof(GameMenuOption), nameof(GameMenuOption.GetConditionsHold)),
@@ -89,6 +106,22 @@ namespace MbMultiplayer.Patches
             Blocked.TryGetValue(name, out int n);
             Blocked[name] = n + 1;
             if (n < 3) ModLog.Info($"[Client] Blocked {name} (the host owns the world)");
+            return false;
+        }
+
+        private static readonly HashSet<string> InsideMenus = new HashSet<string> { "town", "castle", "town_inside_criminal" };
+
+        private static bool StayAtGate(string menuId)
+        {
+            if (CoopSession.Role != CoopRole.Client || ClientEncounters.Gate == null || !InsideMenus.Contains(menuId)) return true;
+            ModLog.Info($"[Client] Gate of {ClientEncounters.Gate.StringId}: not switching to '{menuId}' (the host keeps the party outside)");
+            return false;
+        }
+
+        private static bool WaitInVillage()
+        {
+            if (CoopSession.Role != CoopRole.Client) return true;
+            GameMenu.SwitchToMenu("village_wait_menus");
             return false;
         }
 

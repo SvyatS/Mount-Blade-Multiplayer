@@ -80,7 +80,7 @@ namespace MbMultiplayer.Core.Commands
     /// Client → host (reliable, ordered): what the player did in an inventory screen, sent when the
     /// screen is closed with Done. The host replays the transfers through the game's own inventory
     /// logic as that player, so prices, checks and payment are the game's; the result reaches the
-    /// client through replication, and an <see cref="InventoryResult"/> says whether it was applied.
+    /// client through replication, and a <see cref="CommandResult"/> says whether it was applied.
     /// </summary>
     public sealed class InventoryCommand : IMessage
     {
@@ -136,38 +136,5 @@ namespace MbMultiplayer.Core.Commands
 
         public override string ToString() =>
             $"#{Sequence} {Kind}{(TargetId.Length > 0 ? " " + TargetId : "")}: {Transfers.Count} transfers, client total {ClientTotal}";
-    }
-
-    /// <summary>Host → client: whether an <see cref="InventoryCommand"/> was applied.</summary>
-    public sealed class InventoryResult : IMessage
-    {
-        public MessageType Type => MessageType.InventoryResult;
-
-        public uint Sequence;
-        public bool Applied;
-
-        /// <summary>Gold the player paid (negative: received), as the host computed it.</summary>
-        public int Total;
-
-        /// <summary>Why the command was refused; "" when applied.</summary>
-        public string Error = "";
-
-        public void Write(NetDataWriter w)
-        {
-            w.PutVarUInt(Sequence);
-            w.Put(Applied);
-            w.Put(Total);
-            w.Put(Error);
-        }
-
-        public void Read(NetDataReader r)
-        {
-            Sequence = r.GetVarUInt();
-            Applied = r.GetBool();
-            Total = r.GetInt();
-            Error = r.GetString();
-        }
-
-        public override string ToString() => Applied ? $"#{Sequence} applied, total {Total}" : $"#{Sequence} refused: {Error}";
     }
 }

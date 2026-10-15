@@ -43,10 +43,19 @@ namespace MbMultiplayer.Commands
             if (party != null && party.LeaderHero == hero) RemoteMeetings.OnCommand(party, command);
         }
 
-        public static void OnInventory(RemotePlayer player, InventoryCommand command, Action<InventoryResult> reply)
+        public static void OnRecruit(RemotePlayer player, RecruitCommand command, Action<CommandResult> reply)
         {
             var touched = new List<object>();
-            InventoryResult result = Trade.HostInventory.Apply(player, command, touched);
+            CommandResult result = Trade.HostRecruitment.Apply(player, command, touched);
+            ModLog.Info($"[Commands] {player.Name}: recruit {command} -> {result}");
+            if (result.Applied) CoopSession.Touch(touched);
+            reply(result);
+        }
+
+        public static void OnInventory(RemotePlayer player, InventoryCommand command, Action<CommandResult> reply)
+        {
+            var touched = new List<object>();
+            CommandResult result = Trade.HostInventory.Apply(player, command, touched);
             ModLog.Info($"[Commands] {player.Name}: inventory {command} -> {result}");
             if (result.Applied) CoopSession.Touch(touched);
             reply(result);

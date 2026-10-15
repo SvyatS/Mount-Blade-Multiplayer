@@ -220,9 +220,9 @@ namespace MbMultiplayer.Trade
         }
 
         /// <summary>The host's answer to the last command (diagnostics and tests).</summary>
-        public static InventoryResult LastResult { get; private set; }
+        public static CommandResult LastResult { get; private set; }
 
-        public static void OnResult(InventoryResult result)
+        public static void OnResult(CommandResult result)
         {
             LastResult = result;
             ModLog.Info($"[Trade] <- host: {result}");

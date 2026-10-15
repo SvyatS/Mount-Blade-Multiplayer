@@ -59,7 +59,7 @@ namespace MbMultiplayer.Session
             if (!meeting.TargetHadNoDecisions) target.Ai.SetDoNotMakeNewDecisions(true);
             target.SetMoveModeHold();
             ModLog.Info($"[Meetings] {party.StringId} meets {target.StringId} ({target.Name})");
-            CoopSession.SendToHero(party.LeaderHero, new PartyMeeting { Kind = MeetingKind.Begin, PartyId = target.StringId });
+            CoopSession.SendToHero(party.LeaderHero, new PartyMeeting { Kind = MeetingKind.Begin, TargetId = target.StringId });
         }
 
         /// <summary>The meeting is over: the other party goes about its business again.</summary>
@@ -77,7 +77,7 @@ namespace MbMultiplayer.Session
             ModLog.Info($"[Meetings] {party.StringId} and {target.StringId}: meeting over ({reason})");
             if (tellClient && party.LeaderHero != null)
             {
-                CoopSession.SendToHero(party.LeaderHero, new PartyMeeting { Kind = MeetingKind.End, PartyId = target.StringId });
+                CoopSession.SendToHero(party.LeaderHero, new PartyMeeting { Kind = MeetingKind.End, TargetId = target.StringId });
             }
         }
 
@@ -85,7 +85,7 @@ namespace MbMultiplayer.Session
         public static void OnCommand(MobileParty party, PartyMeeting command)
         {
             MobileParty target = TargetOf(party);
-            if (command.Kind == MeetingKind.End && target != null && target.StringId == command.PartyId) End(party, "the player left", tellClient: false);
+            if (command.Kind == MeetingKind.End && target != null && target.StringId == command.TargetId) End(party, "the player left", tellClient: false);
         }
 
         public static void Tick()

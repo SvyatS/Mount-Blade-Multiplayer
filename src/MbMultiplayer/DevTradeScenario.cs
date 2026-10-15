@@ -13,6 +13,7 @@ using TaleWorlds.CampaignSystem.GameState;
 using TaleWorlds.CampaignSystem.Inventory;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Settlements;
+using TaleWorlds.CampaignSystem.ViewModelCollection.GameMenu.Recruitment;
 using TaleWorlds.Core;
 
 namespace MbMultiplayer
@@ -33,7 +34,7 @@ namespace MbMultiplayer
         private static Settlement _town;
         private static ItemObject _good, _weapon, _oldWeapon;
         private static int _gold, _goods, _passed, _failed;
-        private static InventoryResult _seenResult;
+        private static CommandResult _seenResult;
 
         private static MobileParty Party => MobileParty.MainParty;
 
@@ -186,7 +187,62 @@ namespace MbMultiplayer
                 case 7 + 20 when Applied(t):
                     Check("discarded: goods", Party.ItemRoster.GetItemNumber(_good) == _goods - 1, $"{Party.ItemRoster.GetItemNumber(_good)} vs {_goods} - 1");
                     Check("discarded: gold", Hero.MainHero.Gold == _gold, $"{Hero.MainHero.Gold} vs {_gold}");
-                    _step = 30;
+                    _step = 40;
+                    _at = t;
+                    break;
+
+                // 5. Recruit volunteers through the recruitment screen's own Done.
+                case 40 when t >= _at + 2:
+                {
+                    var context = Campaign.Current.CurrentMenuContext;
+                    GameMenuOption option = context.GameMenu.MenuOptions.First(o => o.IdString == "recruit_volunteers");
+                    Remember();
+                    _recruitResult = ClientRecruitment.LastResult;
+                    _troopsBefore = Party.MemberRoster.TotalManCount;
+                    var screen = new RecruitmentVM();
+                    int budget = Hero.MainHero.Gold;
+                    _hired.Clear();
+                    foreach (RecruitVolunteerTroopVM troop in screen.VolunteerList.SelectMany(v => v.Troops)
+                                 .Where(x => x.CanBeRecruited && x.PlayerHasEnoughRelation && x.Character != null)
+                                 .OrderBy(x => x.Cost).Take(2).ToList())
+                    {
+                        if (troop.Cost > budget) break;
+                        budget -= troop.Cost;
+                        _hired.Add((troop.Owner.OwnerHero, troop.Index));
+                        troop.ExecuteRecruit();
+                    }
+                    ModLog.Info($"[Dev] Trade: recruit option enabled {option.IsEnabled}; hire {_hired.Count} " +
+                                $"({string.Join(", ", screen.TroopsInCart.Select(x => $"{x.Character.StringId} for {x.Cost}"))})");
+                    if (_hired.Count == 0)
+                    {
+                        Fail("recruit", "no volunteer to hire");
+                        _step = 50;
+                    }
+                    else
+                    {
+                        screen.ExecuteDone();
+                        Next(t);
+                    }
+                    // No OnFinalize: this screen has no view (its input keys were never set).
+                    break;
+                }
+                case 41 when ClientRecruitment.LastResult != _recruitResult && t >= _at + 3:
+                {
+                    CommandResult result = ClientRecruitment.LastResult;
+                    Check("recruited: applied", result.Applied, result.Error);
+                    Check("recruited: gold", Hero.MainHero.Gold == _gold - result.Total && result.Total > 0, $"{Hero.MainHero.Gold} vs {_gold} - {result.Total}");
+                    Check("recruited: troops", result.Count > 0 && Party.MemberRoster.TotalManCount == _troopsBefore + result.Count,
+                          $"{Party.MemberRoster.TotalManCount} vs {_troopsBefore} + {result.Count} of {_hired.Count}; {result.Error}");
+                    Check("recruited: slots emptied", _hired.Count(h => h.Notable.VolunteerTypes[h.Index] == null) >= result.Count,
+                          string.Join(", ", _hired.Select(h => $"{h.Notable.StringId}[{h.Index}]={h.Notable.VolunteerTypes[h.Index]?.StringId ?? "-"}")));
+                    _gold = Hero.MainHero.Gold;
+                    _step = 50;
+                    _at = t;
+                    break;
+                }
+                case 41 when t >= _at + 30:
+                    Fail("recruit", "no answer from the host within 30 s");
+                    _step = 50;
                     _at = t;
                     break;
 
@@ -217,8 +273,8 @@ namespace MbMultiplayer
                 case 32 when ClientEncounters.Meeting != null && Campaign.Current.ConversationManager.IsConversationInProgress && t >= _at + 1:
                     Check("met the caravan", ClientEncounters.Meeting == _caravan, ClientEncounters.Meeting.StringId);
                     // The game's caravan AI once sold a remote player's "overweight" goods on leaving a town.
-                    Check("left the town: nothing sold", Hero.MainHero.Gold == _gold && Party.ItemRoster.GetItemNumber(_good) == _goods - 1,
-                          $"gold {Hero.MainHero.Gold} vs {_gold}, {_good.StringId} {Party.ItemRoster.GetItemNumber(_good)} vs {_goods} - 1");
+                    Check("left the town: nothing sold", Hero.MainHero.Gold == _gold && Party.ItemRoster.GetItemNumber(_good) == _goods,
+                          $"gold {Hero.MainHero.Gold} vs {_gold}, {_good.StringId} {Party.ItemRoster.GetItemNumber(_good)} vs {_goods}");
                     ModLog.Info($"[Dev] Trade: talking; options {Options()}");
                     Next(t);
                     break;
@@ -234,7 +290,7 @@ namespace MbMultiplayer
                     Remember();
                     InventoryLogic logic = Screen;
                     ItemRosterElement cheapest = logic.GetElementsInRoster(InventoryLogic.InventorySide.OtherInventory)
-                        .Where(e => e.Amount > 0 && logic.GetItemPrice(e.EquipmentElement, true) <= Hero.MainHero.Gold)
+                        .Where(e => e.Amount > 0 && !e.EquipmentElement.Item.IsFood && logic.GetItemPrice(e.EquipmentElement, true) <= Hero.MainHero.Gold)
                         .OrderBy(e => logic.GetItemPrice(e.EquipmentElement, true)).First();
                     _caravanItem = cheapest.EquipmentElement.Item;
                     _caravanItems = Party.ItemRoster.GetItemNumber(_caravanItem);
@@ -260,6 +316,51 @@ namespace MbMultiplayer
                     break;
                 case 38 when ClientEncounters.Meeting == null && t >= _at + 3:
                     Check("meeting over", !Campaign.Current.ConversationManager.IsConversationInProgress && PlayerEncounter.Current == null, "conversation or encounter still open");
+                    _step = 60;
+                    _at = t;
+                    break;
+
+                // 6. Wait in the town and stop waiting (M2.5d).
+                case 50 when t >= _at + 2:
+                    Choose("town_wait");
+                    Next(t);
+                    break;
+                case 51 when t >= _at + 2:
+                    Check("waiting: wait menu", Menu == "town_wait_menus" && Party.CurrentSettlement == _town, $"menu {Menu ?? "-"}, settlement {Party.CurrentSettlement?.StringId ?? "-"}");
+                    Choose("wait_leave");
+                    Next(t);
+                    break;
+                case 52 when t >= _at + 2:
+                    Check("waiting: back in the town menu", Menu == "town" && Party.CurrentSettlement == _town, $"menu {Menu ?? "-"}");
+                    _step = 30;
+                    _at = t;
+                    break;
+
+                // 7. The nearest castle: its menu, or its gate menu when the party may not enter (M2.5d).
+                case 60 when t >= _at + 2:
+                    _castle = Settlement.All.Where(s => s.IsCastle).OrderBy(s => s.GatePosition.DistanceSquared(Party.Position)).First();
+                    ModLog.Info($"[Dev] Trade: go to {_castle.StringId} ({_castle.Name}), {Math.Sqrt(_castle.GatePosition.DistanceSquared(Party.Position)):F1} away");
+                    Party.SetMoveGoToSettlement(_castle, MobileParty.NavigationType.Default, false);
+                    Next(t);
+                    break;
+                case 61 when (Menu == "castle" || Menu == "castle_outside") && t >= _at + 2:
+                    Check("castle: menu", Menu == "castle" ? Party.CurrentSettlement == _castle : ClientEncounters.Gate == _castle && Party.CurrentSettlement == null,
+                          $"menu {Menu}, settlement {Party.CurrentSettlement?.StringId ?? "-"}, gate {ClientEncounters.Gate?.StringId ?? "-"}");
+                    ModLog.Info($"[Dev] Trade: at {_castle.StringId}: {(Menu == "castle" ? "entered" : "kept at the gate")}; options " +
+                                string.Join(", ", Campaign.Current.CurrentMenuContext.GameMenu.MenuOptions.Select(o => $"{o.IdString}{(o.IsEnabled ? "" : "(off)")}")));
+                    Choose(Menu == "castle" ? "leave" : "town_outside_leave");
+                    Next(t);
+                    break;
+                case 61 when t >= _at + 240:
+                    Fail("castle: menu", $"no castle menu after {t - _at:F0}s, menu {Menu ?? "-"}, {Math.Sqrt(_castle.GatePosition.DistanceSquared(Party.Position)):F1} away");
+                    _step = 98;
+                    break;
+                case 62 when t >= _at + 3:
+                    Check("castle: left", Menu == null && PlayerEncounter.Current == null && Party.CurrentSettlement == null && ClientEncounters.Gate == null,
+                          $"menu {Menu ?? "-"}, settlement {Party.CurrentSettlement?.StringId ?? "-"}");
+                    _step = 98;
+                    break;
+                case 98:
                     ModLog.Info($"[Dev] Trade: finished, {_passed} checks passed, {_failed} failed; state channel: {CoopSession.ClientStateStats}");
                     _step = 99;
                     break;
@@ -269,6 +370,21 @@ namespace MbMultiplayer
                     break;
             }
         }
+
+        private static Settlement _castle;
+
+        /// <summary>Runs a menu option's consequence, as clicking it does.</summary>
+        private static void Choose(string option)
+        {
+            var context = Campaign.Current.CurrentMenuContext;
+            GameMenuOption chosen = context?.GameMenu.MenuOptions.FirstOrDefault(o => o.IdString == option);
+            ModLog.Info($"[Dev] Trade: choose {option} in {Menu ?? "-"}{(chosen == null ? " (not there)" : chosen.IsEnabled ? "" : " (disabled)")}");
+            chosen?.RunConsequence(context);
+        }
+
+        private static CommandResult _recruitResult;
+        private static int _troopsBefore;
+        private static readonly System.Collections.Generic.List<(Hero Notable, int Index)> _hired = new System.Collections.Generic.List<(Hero, int)>();
 
         private static MobileParty _caravan;
         private static ItemObject _caravanItem;
@@ -324,7 +440,7 @@ namespace MbMultiplayer
         /// <summary>The host answered and its changes had time to arrive.</summary>
         private static bool Applied(double t)
         {
-            InventoryResult result = ClientInventory.LastResult;
+            CommandResult result = ClientInventory.LastResult;
             if (result == null || result == _seenResult)
             {
                 if (t >= _at + 30)

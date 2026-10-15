@@ -23,6 +23,7 @@ namespace MbMultiplayer.Session
     ///     the client talks to its leader on the map, as PlayerEncounter.DoMeeting does, and tells the
     ///     host when the conversation is over. Unlike the game, no encounter menu is involved: after a
     ///     meeting its menu would start a battle.
+    ///   - Gates (M2.5d): a town or castle the player may not fully enter shows its gate menu.
     /// </summary>
     internal static class ClientEncounters
     {
@@ -46,6 +47,8 @@ namespace MbMultiplayer.Session
             _pendingMeeting = null;
             _meeting = null;
             _meetingOver = false;
+            _pendingGate = null;
+            _gate = null;
         }
 
         /// <summary>Every frame while in the game.</summary>
@@ -112,10 +115,15 @@ namespace MbMultiplayer.Session
         public static void OnMeeting(PartyMeeting message)
         {
             ModLog.Info($"[Encounters] <- host: meeting {message}");
-            MobileParty party = Campaign.Current?.CampaignObjectManager.Find<MobileParty>(message.PartyId);
+            if (message.Kind == MeetingKind.Gate)
+            {
+                _pendingGate = Settlement.Find(message.TargetId);
+                return;
+            }
+            MobileParty party = Campaign.Current?.CampaignObjectManager.Find<MobileParty>(message.TargetId);
             if (message.Kind == MeetingKind.Begin)
             {
-                if (party == null) SendMeetingEnd(message.PartyId);
+                if (party == null) SendMeetingEnd(message.TargetId);
                 else _pendingMeeting = party;
             }
             else if (party != null && party == _pendingMeeting)
@@ -133,6 +141,7 @@ namespace MbMultiplayer.Session
         /// <summary>True while a meeting owns the map (nothing else to do this frame).</summary>
         private static bool TickMeeting()
         {
+            if (TickGate()) return true;
             if (_meeting != null)
             {
                 if (_meetingOver && !Campaign.Current.ConversationManager.IsConversationInProgress) FinishMeeting();
@@ -162,6 +171,49 @@ namespace MbMultiplayer.Session
 
         private static void OnConversationEnd() => _meetingOver = true;
 
+        // ------------------------------------------------------------ at the gate (M2.5d)
+
+        /// <summary>A town or castle the host keeps the party out of; the one whose gate menu is shown.</summary>
+        private static Settlement _pendingGate, _gate;
+
+        /// <summary>The settlement whose gate menu is open, or null.</summary>
+        public static Settlement Gate => _gate;
+
+        /// <summary>
+        /// The host stopped the party at a gate: show the gate menu, as the game does for a party it
+        /// keeps outside (an encounter with the settlement without entering it). Its Leave finishes
+        /// the encounter; the party already stands still on the host.
+        /// </summary>
+        private static bool TickGate()
+        {
+            if (_gate != null)
+            {
+                if (PlayerEncounter.Current != null && MobileParty.MainParty.CurrentSettlement == null) return true;
+                ModLog.Info($"[Encounters] Gate menu of {_gate.StringId} closed");
+                _gate = null;
+            }
+            if (_pendingGate == null || PlayerEncounter.Current != null || Campaign.Current.CurrentMenuContext != null) return false;
+
+            Settlement settlement = _pendingGate;
+            _pendingGate = null;
+            if (MobileParty.MainParty.CurrentSettlement != null) return false;
+            try
+            {
+                PlayerEncounter.Start();
+                PlayerEncounter.Current.SetupFields(MobileParty.MainParty.Party, settlement.Party);
+                _gate = settlement;
+                GameMenu.ActivateGameMenu(settlement.IsTown ? "town_outside" : "castle_outside");
+                ModLog.Info($"[Encounters] At the gate of {settlement.StringId} ({settlement.Name})");
+            }
+            catch (Exception ex)
+            {
+                ModLog.Error($"[Encounters] Could not open the gate menu of {settlement.StringId}", ex);
+                _gate = null;
+                if (PlayerEncounter.Current != null) PlayerEncounter.Finish();
+            }
+            return true;
+        }
+
         private static void FinishMeeting()
         {
             MobileParty target = _meeting;
@@ -173,6 +225,6 @@ namespace MbMultiplayer.Session
         }
 
         private static void SendMeetingEnd(string partyId) =>
-            _send?.Invoke(new PartyMeeting { Kind = MeetingKind.End, PartyId = partyId });
+            _send?.Invoke(new PartyMeeting { Kind = MeetingKind.End, TargetId = partyId });
     }
 }

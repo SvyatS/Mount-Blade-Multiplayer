@@ -94,20 +94,38 @@ namespace MbMultiplayer.Core.Tests
             Assert.Equal(0, got.Transfers[1].ToEquipmentIndex);
             Assert.Equal("lord_mbmp_1", got.Transfers[1].CharacterId);
 
-            var result = new InventoryResult { Sequence = 300, Applied = false, Total = 17, Error = "not enough gold" };
-            var back = (InventoryResult)MessageCodec.Decode(new NetDataReader(MessageCodec.Encode(result)));
+            var result = new CommandResult { For = MessageType.InventoryCommand, Sequence = 300, Applied = false, Total = 17, Count = 3, Error = "not enough gold" };
+            var back = (CommandResult)MessageCodec.Decode(new NetDataReader(MessageCodec.Encode(result)));
+            Assert.Equal(MessageType.InventoryCommand, back.For);
+            Assert.Equal(300u, back.Sequence);
+            Assert.Equal(3, back.Count);
             Assert.False(back.Applied);
             Assert.Equal(17, back.Total);
             Assert.Equal("not enough gold", back.Error);
         }
 
         [Fact]
+        public void Recruit_command_round_trips()
+        {
+            var sent = new RecruitCommand { Sequence = 7, SettlementId = "town_V2" };
+            sent.Volunteers.Add(new Volunteer { NotableId = "notable_1", Index = 0, TroopId = "vlandian_recruit" });
+            sent.Volunteers.Add(new Volunteer { NotableId = "notable_2", Index = 5, TroopId = "vlandian_footman" });
+            var got = (RecruitCommand)MessageCodec.Decode(new NetDataReader(MessageCodec.Encode(sent)));
+            Assert.Equal(7u, got.Sequence);
+            Assert.Equal("town_V2", got.SettlementId);
+            Assert.Equal(2, got.Volunteers.Count);
+            Assert.Equal("notable_2", got.Volunteers[1].NotableId);
+            Assert.Equal(5, got.Volunteers[1].Index);
+            Assert.Equal("vlandian_footman", got.Volunteers[1].TroopId);
+        }
+
+        [Fact]
         public void Party_meeting_round_trips_and_rejects_unknown_kinds()
         {
-            var sent = new PartyMeeting { Kind = MeetingKind.Begin, PartyId = "caravan_template_vlandia_1" };
+            var sent = new PartyMeeting { Kind = MeetingKind.Begin, TargetId = "caravan_template_vlandia_1" };
             var got = (PartyMeeting)MessageCodec.Decode(new NetDataReader(MessageCodec.Encode(sent)));
             Assert.Equal(MeetingKind.Begin, got.Kind);
-            Assert.Equal("caravan_template_vlandia_1", got.PartyId);
+            Assert.Equal("caravan_template_vlandia_1", got.TargetId);
 
             NetDataWriter w = MessageCodec.Encode(sent);
             w.Data[2] = 7;
