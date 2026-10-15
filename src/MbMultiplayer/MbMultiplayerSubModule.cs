@@ -59,7 +59,7 @@ namespace MbMultiplayer
                 TaleWorlds.Engine.Utilities.QuitGame();
             }
             DevAutomation.Tick();
-            CoopSession.Tick();
+            CoopSession.Tick(dt);
             LoopbackNetworkSpike.Tick();
             NativeNetworkSpike.Tick(dt);
         }

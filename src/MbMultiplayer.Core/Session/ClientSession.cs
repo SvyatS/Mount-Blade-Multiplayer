@@ -52,6 +52,17 @@ namespace MbMultiplayer.Core.Session
 
         public event Action<ClientState> StateChanged;
 
+        /// <summary>Messages from the server, once in the game, that are not part of the session protocol.</summary>
+        public event Action<IMessage> GameMessage;
+
+        public void Send(IMessage message, Delivery delivery)
+        {
+            if (_serverPeer >= 0)
+            {
+                _transport.Send(_serverPeer, MessageCodec.Encode(message), delivery);
+            }
+        }
+
         /// <summary>The complete, verified world snapshot (bytes, world id). Load it, then call <see cref="ReportLoaded"/>.</summary>
         public event Action<byte[], string> WorldReceived;
 
@@ -193,7 +204,14 @@ namespace MbMultiplayer.Core.Session
                     CompleteWorldIfDone();
                     break;
                 default:
-                    _log.Error($"Unexpected {message.Type} in state {State}");
+                    if (State == ClientState.InGame && GameMessage != null)
+                    {
+                        GameMessage(message);
+                    }
+                    else
+                    {
+                        _log.Error($"Unexpected {message.Type} in state {State}");
+                    }
                     break;
             }
         }

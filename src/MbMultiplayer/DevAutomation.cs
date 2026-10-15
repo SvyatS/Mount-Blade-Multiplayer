@@ -84,8 +84,22 @@ namespace MbMultiplayer
         ///   MBMP_SAVE_AS=name  host: save the campaign under that name once a player is in the game.
         ///   MBMP_TRY_SAVE=1    client: attempt a quick save once in the game (must be blocked).
         /// </summary>
+        /// <summary>MBMP_HOST_TIME=play|fast: keep the host's clock running (menus would otherwise stop it).</summary>
+        private static readonly string HostTime = Environment.GetEnvironmentVariable("MBMP_HOST_TIME");
+
+        private static void ForceHostTime()
+        {
+            var campaign = TaleWorlds.CampaignSystem.Campaign.Current;
+            if (HostTime == null || campaign == null || CoopSession.Role != CoopRole.Host || CoopSession.PlayersInGame == 0) return;
+            campaign.SetTimeControlModeLock(false);
+            campaign.TimeControlMode = HostTime == "fast"
+                ? TaleWorlds.CampaignSystem.CampaignTimeControlMode.UnstoppableFastForward
+                : TaleWorlds.CampaignSystem.CampaignTimeControlMode.UnstoppablePlay;
+        }
+
         private static void TickInGame()
         {
+            ForceHostTime();
             if (_inGameActionsDone || TaleWorlds.CampaignSystem.Campaign.Current == null) return;
             try
             {

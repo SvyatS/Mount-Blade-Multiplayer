@@ -12,6 +12,11 @@ namespace MbMultiplayer.Core.Protocol
         WorldChunk = 11,
         ClientReady = 12,
         CreateCharacter = 13,
+
+        // Replication (M2)
+        ReplicationConfig = 20,
+        PartySnapshot = 21,
+        StateDigest = 22,
     }
 
     public interface IMessage

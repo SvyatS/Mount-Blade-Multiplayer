@@ -86,6 +86,20 @@ namespace MbMultiplayer.Core.Session
         public event Action<RemotePlayer> PlayerJoined;
         public event Action<RemotePlayer, string> PlayerLeft;
 
+        /// <summary>Messages from in-game players that are not part of the session protocol.</summary>
+        public event Action<RemotePlayer, IMessage> GameMessage;
+
+        public void Send(RemotePlayer player, IMessage message, Delivery delivery = Delivery.ReliableOrdered) =>
+            _transport.Send(player.PeerId, MessageCodec.Encode(message), delivery);
+
+        /// <summary>Returns the encoded size in bytes (for traffic statistics).</summary>
+        public int SendCounted(RemotePlayer player, IMessage message, Delivery delivery)
+        {
+            NetDataWriter writer = MessageCodec.Encode(message);
+            _transport.Send(player.PeerId, writer, delivery);
+            return writer.Length;
+        }
+
         public ServerSession(ITransport transport, VersionInfo version, IWorldSource worldSource, IPlayerDirectory directory,
                              string sessionName, ILog log = null, int maxRemotePlayers = DefaultMaxRemotePlayers)
         {
@@ -182,7 +196,14 @@ namespace MbMultiplayer.Core.Session
                     PlayerJoined?.Invoke(player);
                     break;
                 default:
-                    _log.Error($"Unexpected {message.Type} from peer {peerId} in state {player.State}");
+                    if (player.State == RemotePlayerState.InGame && GameMessage != null)
+                    {
+                        GameMessage(player, message);
+                    }
+                    else
+                    {
+                        _log.Error($"Unexpected {message.Type} from peer {peerId} in state {player.State}");
+                    }
                     break;
             }
         }

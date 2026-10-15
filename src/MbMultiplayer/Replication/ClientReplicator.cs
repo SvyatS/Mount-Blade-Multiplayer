@@ -1,0 +1,150 @@
+using MbMultiplayer.Core.Protocol;
+using MbMultiplayer.Core.Replication;
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Linq;
+using System.Reflection;
+using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Map;
+using TaleWorlds.CampaignSystem.Party;
+using TaleWorlds.Library;
+
+namespace MbMultiplayer.Replication
+{
+    /// <summary>
+    /// Client side of M2 replication: applies the host's clock and party positions every frame and
+    /// computes this player's own fog of war (party visibility around the local main party).
+    /// </summary>
+    internal sealed class ClientReplicator
+    {
+        private const double VisibilityInterval = 0.25;
+
+        private ClientPartyView _view;
+        private readonly Dictionary<uint, MobileParty> _parties = new Dictionary<uint, MobileParty>();
+        private readonly HashSet<uint> _unknownIds = new HashSet<uint>();
+        private readonly HashSet<MobileParty> _visible = new HashSet<MobileParty>();
+        private readonly Stopwatch _clock = Stopwatch.StartNew();
+        private double _nextVisibility;
+        private long _snapshots, _entries;
+
+        public void OnMessage(IMessage message)
+        {
+            switch (message)
+            {
+                case ReplicationConfig config:
+                    _view = new ClientPartyView(config.Quantizer);
+                    IndexParties();
+                    ModLog.Info($"[Repl] Config: map ({config.MapMinX:F0},{config.MapMinY:F0})-({config.MapMaxX:F0},{config.MapMaxY:F0}), " +
+                                $"{config.SnapshotsPerSecond} Hz, {_parties.Count} local parties");
+                    break;
+                case PartySnapshot snapshot when _view != null:
+                    _snapshots++;
+                    _entries += snapshot.Entries.Count;
+                    _view.Apply(snapshot, _clock.Elapsed.TotalSeconds);
+                    break;
+                case StateDigest digest:
+                    CheckDigest(digest);
+                    break;
+            }
+        }
+
+        public void Tick(float dt)
+        {
+            if (_view == null || Campaign.Current == null) return;
+
+            _view.Advance(dt);
+            ApplyClock();
+            ApplyPositions();
+
+            double now = _clock.Elapsed.TotalSeconds;
+            if (now >= _nextVisibility)
+            {
+                _nextVisibility = now + VisibilityInterval;
+                UpdateVisibility();
+            }
+        }
+
+        private void IndexParties()
+        {
+            _parties.Clear();
+            foreach (MobileParty party in MobileParty.All)
+            {
+                _parties[party.Id.SubId] = party;
+            }
+        }
+
+        private void ApplyClock()
+        {
+            if (!_view.HasTime) return;
+            CampaignClock.Ticks = _view.DisplayTicks;
+
+            // Mirror the host's speed for the time controls display; the player cannot change it (R10).
+            var mode = (CampaignTimeControlMode)_view.TimeMode;
+            if (Campaign.Current.TimeControlMode != mode)
+            {
+                Campaign.Current.SetTimeControlModeLock(false);
+                Campaign.Current.TimeControlMode = mode;
+            }
+            Campaign.Current.SetTimeControlModeLock(true);
+        }
+
+        private void ApplyPositions()
+        {
+            foreach (KeyValuePair<uint, ClientPartyView.Track> pair in _view.Tracks)
+            {
+                ClientPartyView.Track t = pair.Value;
+                if (!t.Dirty) continue;
+                t.Dirty = false;
+
+                if (!_parties.TryGetValue(pair.Key, out MobileParty party))
+                {
+                    // A party the host created after our world snapshot: replicated in M2.4.
+                    _unknownIds.Add(pair.Key);
+                    continue;
+                }
+                party.Position = new CampaignVec2(new Vec2(t.X, t.Y), party.Position.IsOnLand);
+            }
+        }
+
+        /// <summary>Same rule as CampaignTickCacheDataStore.UpdateVisibilitiesAroundMainParty, which no longer runs here.</summary>
+        private void UpdateVisibility()
+        {
+            MobileParty main = MobileParty.MainParty;
+            if (main == null || !main.Position.IsValid()) return;
+
+            float seeingRange = main.SeeingRange;
+            float searchRange = Campaign.Current.Models.MapVisibilityModel.MaximumSeeingRange() + 5f;
+            var seen = new HashSet<MobileParty>();
+
+            LocatableSearchData<MobileParty> data = MobileParty.StartFindingLocatablesAroundPosition(main.Position.ToVec2(), searchRange);
+            for (MobileParty party = MobileParty.FindNextLocatable(ref data); party != null; party = MobileParty.FindNextLocatable(ref data))
+            {
+                if (party.IsMilitia || party.IsGarrison) continue;
+                party.Party.UpdateVisibilityAndInspected(main.Position, seeingRange);
+                seen.Add(party);
+            }
+
+            // Parties that left the search area are out of sight.
+            foreach (MobileParty party in _visible)
+            {
+                if (!seen.Contains(party) && party != main && party.IsVisible)
+                {
+                    party.IsVisible = false;
+                }
+            }
+            _visible.Clear();
+            _visible.UnionWith(seen);
+        }
+
+        private void CheckDigest(StateDigest digest)
+        {
+            int localCount = MobileParty.All.Count;
+            ulong localHash = Digest.HashIds(MobileParty.All.Select(p => p.Id.SubId));
+            bool match = localCount == digest.PartyCount && localHash == digest.PartySetHash;
+            string clock = _view != null ? $"clock lag {(digest.CampaignTicks - _view.DisplayTicks) / (double)CampaignClock.TicksPerSecond:F1} campaign-s" : "";
+            ModLog.Info($"[Repl] Digest {(match ? "OK" : "MISMATCH")}: parties host {digest.PartyCount}, local {localCount}, " +
+                        $"unknown ids seen {_unknownIds.Count}; {clock}; received {_snapshots} snapshots, {_entries} entries");
+        }
+    }
+}

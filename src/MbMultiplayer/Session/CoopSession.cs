@@ -2,6 +2,7 @@ using MbMultiplayer.Core;
 using MbMultiplayer.Core.Protocol;
 using MbMultiplayer.Core.Session;
 using MbMultiplayer.Core.Transport;
+using MbMultiplayer.Replication;
 using SandBox;
 using System;
 using System.Collections.Generic;
@@ -34,6 +35,8 @@ namespace MbMultiplayer.Session
 
         private static ServerSession _server;
         private static ClientSession _client;
+        private static HostReplicator _hostReplicator;
+        private static ClientReplicator _clientReplicator;
         private static ITransport _transport;
 
         private static bool _hostStartPending;
@@ -87,11 +90,20 @@ namespace MbMultiplayer.Session
                 players.Assign(LocalPlayer.PlayerId, Hero.MainHero);
             }
             players.DisableRemotePlayerAi();
-            _server.PlayerJoined += p => ModLog.Show($"{p.Name} joined (slot {p.Slot})");
-            _server.PlayerLeft += (p, reason) => ModLog.Show($"{p.Name} left: {reason}");
+            _server.PlayerJoined += p =>
+            {
+                ModLog.Show($"{p.Name} joined (slot {p.Slot})");
+                _hostReplicator?.AddPlayer(p);
+            };
+            _server.PlayerLeft += (p, reason) =>
+            {
+                ModLog.Show($"{p.Name} left: {reason}");
+                _hostReplicator?.RemovePlayer(p);
+            };
 
             if (_server.Start(DefaultPort))
             {
+                _hostReplicator = new HostReplicator(_server);
                 ModLog.Show($"Co-op server is open on port {DefaultPort}");
             }
             else
@@ -160,6 +172,8 @@ namespace MbMultiplayer.Session
             _client = new ClientSession(_transport, LocalPlayer.Version, LocalPlayer.PlayerId, LocalPlayer.Name, Log);
             _client.StateChanged += OnClientStateChanged;
             _client.WorldReceived += (bytes, id) => _pendingWorld = bytes;
+            _clientReplicator = new ClientReplicator();
+            _client.GameMessage += m => _clientReplicator?.OnMessage(m);
             ModLog.Show($"Connecting to {host}:{port}...");
             _client.Connect(host, port);
         }
@@ -192,7 +206,7 @@ namespace MbMultiplayer.Session
 
         // ---------------------------------------------------------------- Tick
 
-        public static void Tick()
+        public static void Tick(float dt)
         {
             try
             {
@@ -202,7 +216,7 @@ namespace MbMultiplayer.Session
                         TickHost();
                         break;
                     case CoopRole.Client:
-                        TickClient();
+                        TickClient(dt);
                         break;
                 }
             }
@@ -252,6 +266,7 @@ namespace MbMultiplayer.Session
             }
 
             _server?.Poll();
+            if (Campaign.Current != null) _hostReplicator?.Tick();
 
             if (_pendingHeroCreations.Count > 0 && IsOnCampaignMap)
             {
@@ -267,7 +282,7 @@ namespace MbMultiplayer.Session
             }
         }
 
-        private static void TickClient()
+        private static void TickClient(float dt)
         {
             _client?.Poll();
             if (_client == null) return;
@@ -295,14 +310,13 @@ namespace MbMultiplayer.Session
                     return;
                 }
                 _client.ReportLoaded();
-                ModLog.Show($"You are {Hero.MainHero.Name} of clan {Clan.PlayerClan.Name} (slot {_client.Slot}). The world is frozen until M2.");
+                ModLog.Show($"You are {Hero.MainHero.Name} of clan {Clan.PlayerClan.Name} (slot {_client.Slot}).");
             }
 
+            // The client never simulates (ClientSimulationPatches); it shows the host's world.
             if (_client.State == ClientState.InGame && Campaign.Current != null)
             {
-                // M1 observer: the client must not simulate on its own, or its world drifts from the host's.
-                Campaign.Current.TimeControlMode = CampaignTimeControlMode.Stop;
-                Campaign.Current.SetTimeControlModeLock(true);
+                _clientReplicator?.Tick(dt);
             }
         }
 
@@ -325,6 +339,8 @@ namespace MbMultiplayer.Session
             Role = CoopRole.None;
             _server = null;
             _client = null;
+            _hostReplicator = null;
+            _clientReplicator = null;
             _transport?.Stop();
             _transport = null;
             _hostStartPending = false;
