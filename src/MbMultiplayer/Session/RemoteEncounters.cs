@@ -24,6 +24,11 @@ namespace MbMultiplayer.Session
         public static void Handle(MobileParty party, float dt)
         {
             if (!party.IsActive || party.CurrentSettlement != null || party.MapEvent != null) return;
+            if (party.ShortTermBehavior == AiBehavior.EngageParty)
+            {
+                HandleParty(party, dt);
+                return;
+            }
             if (party.ShortTermBehavior != AiBehavior.GoToSettlement) return;
             IInteractablePoint target = party.Ai.AiBehaviorInteractable;
             // ShortTermTargetSettlement reads a cache the game does not fill for every party.
@@ -51,6 +56,28 @@ namespace MbMultiplayer.Session
             // In the settlement the player is in its menu; outside, the party waits at the gate.
             party.SetMoveModeHold();
         }
+
+        /// <summary>The party caught up with the party it was sent to: a meeting, if one is possible (RemoteMeetings).</summary>
+        private static void HandleParty(MobileParty party, float dt)
+        {
+            if (RemoteMeetings.TargetOf(party) != null) return;
+            MobileParty target = party.ShortTermTargetParty;
+            IInteractablePoint interactable = party.Ai.AiBehaviorInteractable;
+            if (target == null || interactable == null || !interactable.CanPartyInteract(party, dt)) return;
+
+            string refusal = RemoteMeetings.CannotMeet(party, target);
+            if (refusal == null)
+            {
+                RemoteMeetings.Start(party, target);
+            }
+            else if (_refusedLogged++ < 20)
+            {
+                // Followed, but not met: battles and other meetings come later.
+                Log($"{party.StringId} reached {target.StringId}, no meeting: {refusal}");
+            }
+        }
+
+        private static int _refusedLogged;
 
         private static string CanEnter(MobileParty party, Settlement settlement)
         {

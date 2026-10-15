@@ -1,5 +1,6 @@
 using HarmonyLib;
 using MbMultiplayer.Core.Commands;
+using MbMultiplayer.Core.Protocol;
 using System;
 using System.Reflection;
 using TaleWorlds.CampaignSystem;
@@ -13,33 +14,45 @@ using TaleWorlds.Core;
 namespace MbMultiplayer.Session
 {
     /// <summary>
-    /// Client side of encounters (M2.5): the host moves the player's party into a settlement
-    /// (RemoteEncounters); the client sees that through replication (MainParty.CurrentSettlement) and
-    /// shows the settlement's menu the way the game does after entering — a local encounter and the
-    /// town, castle or village menu — without changing the world itself. Leaving is an order to the
-    /// host (LeaveSettlement on the client becomes a SettlementCommand).
+    /// Client side of encounters. The host changes the world; the client shows the encounter the way
+    /// the game does, as a local encounter over its copy of the world.
+    ///   - Settlements (M2.5a): the host moves the player's party in (RemoteEncounters); the client sees
+    ///     that through replication (MainParty.CurrentSettlement) and opens the town, castle or
+    ///     village menu. Leaving is an order to the host (LeaveSettlement becomes a SettlementCommand).
+    ///   - Meetings (M2.5b2): the host tells the client it has met a party (RemoteMeetings holds both);
+    ///     the client talks to its leader on the map, as PlayerEncounter.DoMeeting does, and tells the
+    ///     host when the conversation is over. Unlike the game, no encounter menu is involved: after a
+    ///     meeting its menu would start a battle.
     /// </summary>
     internal static class ClientEncounters
     {
         private static readonly MethodInfo CreateLocationEncounter = AccessTools.Method(typeof(PlayerEncounter), "CreateLocationEncounter");
 
-        private static Action<SettlementCommand> _send;
+        private static Action<IMessage> _send;
         private static Settlement _shown;
 
         /// <summary>Left by the player's order; not shown again until the host has moved the party out.</summary>
         private static Settlement _leaving;
 
-        public static void Attach(Action<SettlementCommand> send)
+        /// <summary>A meeting the host started, to open as soon as the map is free; the meeting in progress.</summary>
+        private static MobileParty _pendingMeeting, _meeting;
+        private static bool _meetingOver;
+
+        public static void Attach(Action<IMessage> send)
         {
             _send = send;
             _shown = null;
             _leaving = null;
+            _pendingMeeting = null;
+            _meeting = null;
+            _meetingOver = false;
         }
 
         /// <summary>Every frame while in the game.</summary>
         public static void Tick()
         {
             if (_send == null || !(GameStateManager.Current?.ActiveState is MapState)) return;
+            if (TickMeeting()) return;
             Settlement current = MobileParty.MainParty?.CurrentSettlement;
 
             if (current == null)
@@ -90,5 +103,76 @@ namespace MbMultiplayer.Session
             ModLog.Info($"[Encounters] -> host: leave {settlement.StringId}");
             _send(new SettlementCommand { Kind = SettlementCommandKind.Leave, SettlementId = settlement.StringId });
         }
+
+        // ------------------------------------------------------------ meetings
+
+        /// <summary>The party being talked to, or null.</summary>
+        public static MobileParty Meeting => _meeting;
+
+        public static void OnMeeting(PartyMeeting message)
+        {
+            ModLog.Info($"[Encounters] <- host: meeting {message}");
+            MobileParty party = Campaign.Current?.CampaignObjectManager.Find<MobileParty>(message.PartyId);
+            if (message.Kind == MeetingKind.Begin)
+            {
+                if (party == null) SendMeetingEnd(message.PartyId);
+                else _pendingMeeting = party;
+            }
+            else if (party != null && party == _pendingMeeting)
+            {
+                _pendingMeeting = null;
+            }
+            else if (party != null && party == _meeting)
+            {
+                // Ended by the host (a battle, a timeout): leave the conversation.
+                if (Campaign.Current.ConversationManager.IsConversationInProgress) Campaign.Current.ConversationManager.EndConversation();
+                _meetingOver = true;
+            }
+        }
+
+        /// <summary>True while a meeting owns the map (nothing else to do this frame).</summary>
+        private static bool TickMeeting()
+        {
+            if (_meeting != null)
+            {
+                if (_meetingOver && !Campaign.Current.ConversationManager.IsConversationInProgress) FinishMeeting();
+                return true;
+            }
+            if (_pendingMeeting == null || PlayerEncounter.Current != null || Campaign.Current.CurrentMenuContext != null) return false;
+
+            MobileParty target = _pendingMeeting;
+            _pendingMeeting = null;
+            try
+            {
+                PlayerEncounter.Start();
+                PlayerEncounter.Current.SetupFields(MobileParty.MainParty.Party, target.Party);
+                _meeting = target;
+                _meetingOver = false;
+                Campaign.Current.ConversationManager.ConversationEndOneShot += OnConversationEnd;
+                PlayerEncounter.DoMeeting();
+                ModLog.Info($"[Encounters] Talking to {target.StringId} ({target.Name})");
+            }
+            catch (Exception ex)
+            {
+                ModLog.Error($"[Encounters] Could not start the meeting with {target.StringId}", ex);
+                _meetingOver = true;
+            }
+            return true;
+        }
+
+        private static void OnConversationEnd() => _meetingOver = true;
+
+        private static void FinishMeeting()
+        {
+            MobileParty target = _meeting;
+            _meeting = null;
+            _meetingOver = false;
+            if (PlayerEncounter.Current != null) PlayerEncounter.Finish();
+            ModLog.Info($"[Encounters] Meeting with {target.StringId} over");
+            SendMeetingEnd(target.StringId);
+        }
+
+        private static void SendMeetingEnd(string partyId) =>
+            _send?.Invoke(new PartyMeeting { Kind = MeetingKind.End, PartyId = partyId });
     }
 }

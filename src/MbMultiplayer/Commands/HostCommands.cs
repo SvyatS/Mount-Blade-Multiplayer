@@ -35,6 +35,14 @@ namespace MbMultiplayer.Commands
             ModLog.Info($"[Commands] {player.Name}: {command}{(error != null ? " refused: " + error : "")}");
         }
 
+        public static void OnMeeting(RemotePlayer player, PartyMeeting command)
+        {
+            Hero hero = CoopPlayersBehavior.FindHeroById(player.HeroId);
+            MobileParty party = hero?.PartyBelongedTo;
+            ModLog.Info($"[Commands] {player.Name}: meeting {command}");
+            if (party != null && party.LeaderHero == hero) RemoteMeetings.OnCommand(party, command);
+        }
+
         public static void OnInventory(RemotePlayer player, InventoryCommand command, Action<InventoryResult> reply)
         {
             var touched = new List<object>();
@@ -74,8 +82,10 @@ namespace MbMultiplayer.Commands
                     break;
             }
 
-            // Inside a settlement the player is in its menu; a remote player has none yet (no
-            // encounters), so an order simply walks the party out.
+            // Moving on ends a meeting (normally the client has ended it already).
+            RemoteMeetings.End(party, "the player moved on", tellClient: true);
+            // An order given in a settlement (normally the client leaves through its menu first)
+            // walks the party out.
             if (party.CurrentSettlement != null && command.Kind != MoveKind.Hold) LeaveSettlementAction.ApplyForParty(party);
 
             switch (command.Kind)

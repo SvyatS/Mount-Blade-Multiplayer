@@ -71,9 +71,21 @@ namespace MbMultiplayer.Patches
         {
             if (_holdTraces >= 10 || !RemotePlayers.IsRemoteParty(__instance)) return;
             string trace = System.Environment.StackTrace;
-            if (trace.Contains("HostCommands") || trace.Contains("RemotePlayers")) return;
+            if (trace.Contains("HostCommands") || trace.Contains("RemotePlayers") || trace.Contains("RemoteEncounters") || trace.Contains("RemoteMeetings")) return;
             _holdTraces++;
             ModLog.Info($"[Players] {__instance.StringId} stopped by the game:\n{trace}");
+        }
+
+        // Diagnostics: where large amounts of a remote player's gold come from or go to.
+        private static int _goldTraces;
+
+        [HarmonyPrefix]
+        [HarmonyPatch(typeof(Hero), nameof(Hero.Gold), MethodType.Setter)]
+        private static void TraceGold(Hero __instance, int value)
+        {
+            if (_goldTraces >= 20 || System.Math.Abs(value - __instance.Gold) < 1000 || !RemotePlayers.IsRemoteHero(__instance) || Trade.HostInventory.Current != null) return;
+            _goldTraces++;
+            ModLog.Info($"[Players] {__instance.StringId} gold {__instance.Gold} -> {value}:\n{System.Environment.StackTrace}");
         }
 
         /// <summary>The AI does not go after remote parties: it could never reach an encounter with them.</summary>

@@ -6,6 +6,8 @@ using System;
 using System.Diagnostics;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Conversation;
+using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.GameMenus;
 using TaleWorlds.CampaignSystem.GameState;
 using TaleWorlds.CampaignSystem.Inventory;
@@ -184,10 +186,116 @@ namespace MbMultiplayer
                 case 7 + 20 when Applied(t):
                     Check("discarded: goods", Party.ItemRoster.GetItemNumber(_good) == _goods - 1, $"{Party.ItemRoster.GetItemNumber(_good)} vs {_goods} - 1");
                     Check("discarded: gold", Hero.MainHero.Gold == _gold, $"{Hero.MainHero.Gold} vs {_gold}");
+                    _step = 30;
+                    _at = t;
+                    break;
+
+                // 5. Leave the town, meet a caravan, trade with it, say goodbye.
+                case 30 when t >= _at + 2:
+                {
+                    var context = Campaign.Current.CurrentMenuContext;
+                    ModLog.Info("[Dev] Trade: leave the town");
+                    context?.GameMenu.MenuOptions.First(o => o.IdString == "town_leave").RunConsequence(context);
+                    Next(t);
+                    break;
+                }
+                case 31 when Party.CurrentSettlement == null && Menu == null && t >= _at + 2:
+                    _caravan = MobileParty.All
+                        .Where(p => p.IsCaravan && p.IsActive && p.CurrentSettlement == null && p.MapEvent == null &&
+                                    !FactionManager.IsAtWarAgainstFaction(p.MapFaction, Party.MapFaction))
+                        .OrderBy(p => p.Position.DistanceSquared(Party.Position)).FirstOrDefault();
+                    if (_caravan == null)
+                    {
+                        Fail("find a caravan", "none");
+                        _step = 99;
+                        break;
+                    }
+                    ModLog.Info($"[Dev] Trade: engage {_caravan.StringId} ({_caravan.Name}), {Math.Sqrt(_caravan.Position.DistanceSquared(Party.Position)):F1} away");
+                    Party.SetMoveEngageParty(_caravan, MobileParty.NavigationType.Default);
+                    Next(t);
+                    break;
+                case 32 when ClientEncounters.Meeting != null && Campaign.Current.ConversationManager.IsConversationInProgress && t >= _at + 1:
+                    Check("met the caravan", ClientEncounters.Meeting == _caravan, ClientEncounters.Meeting.StringId);
+                    // The game's caravan AI once sold a remote player's "overweight" goods on leaving a town.
+                    Check("left the town: nothing sold", Hero.MainHero.Gold == _gold && Party.ItemRoster.GetItemNumber(_good) == _goods - 1,
+                          $"gold {Hero.MainHero.Gold} vs {_gold}, {_good.StringId} {Party.ItemRoster.GetItemNumber(_good)} vs {_goods} - 1");
+                    ModLog.Info($"[Dev] Trade: talking; options {Options()}");
+                    Next(t);
+                    break;
+                case 32 when t >= _at + 180:
+                    Fail("meet the caravan", $"no meeting after {t - _at:F0}s, {Math.Sqrt(_caravan.Position.DistanceSquared(Party.Position)):F1} away");
+                    _step = 99;
+                    break;
+                case 33 when t >= _at + 2 && Say("caravan_buy_products"):
+                    Next(t);
+                    break;
+                case 34 when Screen != null && t >= _at + 2:
+                {
+                    Remember();
+                    InventoryLogic logic = Screen;
+                    ItemRosterElement cheapest = logic.GetElementsInRoster(InventoryLogic.InventorySide.OtherInventory)
+                        .Where(e => e.Amount > 0 && logic.GetItemPrice(e.EquipmentElement, true) <= Hero.MainHero.Gold)
+                        .OrderBy(e => logic.GetItemPrice(e.EquipmentElement, true)).First();
+                    _caravanItem = cheapest.EquipmentElement.Item;
+                    _caravanItems = Party.ItemRoster.GetItemNumber(_caravanItem);
+                    logic.AddTransferCommand(TransferCommand.Transfer(1, InventoryLogic.InventorySide.OtherInventory, InventoryLogic.InventorySide.PlayerInventory,
+                        cheapest, EquipmentIndex.None, EquipmentIndex.None, CharacterObject.PlayerCharacter));
+                    ModLog.Info($"[Dev] Trade: buy 1 {_caravanItem.StringId} from the caravan, screen total {logic.TotalAmount}");
+                    Next(t);
+                    break;
+                }
+                case 35 when t >= _at + 2:
+                    InventoryScreenHelper.CloseScreen(fromCancel: false);
+                    Next(t);
+                    break;
+                case 36 when Applied(t):
+                    Check("caravan: gold", Hero.MainHero.Gold == _gold - _seenResult.Total, $"{Hero.MainHero.Gold} vs {_gold} - {_seenResult.Total}");
+                    Check("caravan: item", Party.ItemRoster.GetItemNumber(_caravanItem) == _caravanItems + 1,
+                          $"{Party.ItemRoster.GetItemNumber(_caravanItem)} vs {_caravanItems} + 1");
+                    ModLog.Info($"[Dev] Trade: options after trading {Options()}");
+                    Next(t);
+                    break;
+                case 37 when t >= _at + 1 && Say("caravan_talk_leave"):
+                    Next(t);
+                    break;
+                case 38 when ClientEncounters.Meeting == null && t >= _at + 3:
+                    Check("meeting over", !Campaign.Current.ConversationManager.IsConversationInProgress && PlayerEncounter.Current == null, "conversation or encounter still open");
                     ModLog.Info($"[Dev] Trade: finished, {_passed} checks passed, {_failed} failed; state channel: {CoopSession.ClientStateStats}");
                     _step = 99;
                     break;
+                case 38 when t >= _at + 30:
+                    Fail("meeting over", "the meeting is still on");
+                    _step = 99;
+                    break;
             }
+        }
+
+        private static MobileParty _caravan;
+        private static ItemObject _caravanItem;
+        private static int _caravanItems;
+        private static double _nextContinue;
+
+        private static string Options() =>
+            string.Join(", ", Campaign.Current.ConversationManager.CurOptions?.Select(o => $"{o.Id}{(o.IsClickable ? "" : "(off)")}") ?? Enumerable.Empty<string>());
+
+        /// <summary>Chooses the player line once it is offered (clicking through the partner's lines meanwhile).</summary>
+        private static bool Say(string id)
+        {
+            ConversationManager conversation = Campaign.Current.ConversationManager;
+            if (!conversation.IsConversationInProgress) return false;
+            if (conversation.CurOptions.Any(o => o.Id == id))
+            {
+                ModLog.Info($"[Dev] Trade: say {id} (options {Options()})");
+                conversation.DoOption(id);
+                return true;
+            }
+            if (Clock.Elapsed.TotalSeconds >= _nextContinue && conversation.CurOptions.Count <= 1)
+            {
+                _nextContinue = Clock.Elapsed.TotalSeconds + 1;
+                ModLog.Info($"[Dev] Trade: continue (options {Options()})");
+                conversation.ContinueConversation();
+            }
+            return false;
         }
 
         private static void Next(double t)

@@ -35,6 +35,7 @@ namespace MbMultiplayer.Core.Protocol
             [MessageType.SettlementCommand] = () => new Commands.SettlementCommand(),
             [MessageType.InventoryCommand] = () => new Commands.InventoryCommand(),
             [MessageType.InventoryResult] = () => new Commands.InventoryResult(),
+            [MessageType.PartyMeeting] = () => new Commands.PartyMeeting(),
         };
 
         public static void Register(MessageType type, Func<IMessage> factory)

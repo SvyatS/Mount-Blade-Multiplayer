@@ -72,6 +72,7 @@ namespace MbMultiplayer.Patches
             Add(Behaviors + "PartiesBuyHorseCampaignBehavior", "OnSettlementEntered", Mode.Skip, PartyLedByPlayer(0));
             Add(Behaviors + "PartiesSellLootCampaignBehavior", "OnSettlementEntered", Mode.Skip, PartyLedByPlayer(0));
             Add(Behaviors + "DiscardItemsCampaignBehavior", "HandlePartyInventory", Mode.Skip, PartyLedByPlayer(0));
+            Add(Behaviors + "CaravansCampaignBehavior", "OnSettlementLeft", Mode.Skip, PartyLedByPlayer(0)); // sells "overweight" goods
             Add(Behaviors + "ClanVariablesCampaignBehavior", "MakeClanFinancialEvaluation", Mode.Skip, ClanOfPlayer(0));
             Add(Behaviors + "ClanVariablesCampaignBehavior", "UpdateClanSettlementsPaymentLimit", Mode.Skip, ClanOfPlayer(0));
             Add(Behaviors + "ClanVariablesCampaignBehavior", "UpdateClanSettlementAutoRecruitment", Mode.Skip, ClanOfPlayer(0));

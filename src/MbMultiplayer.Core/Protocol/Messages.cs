@@ -27,6 +27,7 @@ namespace MbMultiplayer.Core.Protocol
         SettlementCommand = 31,
         InventoryCommand = 32,
         InventoryResult = 33,
+        PartyMeeting = 34,
     }
 
     public interface IMessage

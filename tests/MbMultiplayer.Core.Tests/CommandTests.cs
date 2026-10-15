@@ -102,6 +102,19 @@ namespace MbMultiplayer.Core.Tests
         }
 
         [Fact]
+        public void Party_meeting_round_trips_and_rejects_unknown_kinds()
+        {
+            var sent = new PartyMeeting { Kind = MeetingKind.Begin, PartyId = "caravan_template_vlandia_1" };
+            var got = (PartyMeeting)MessageCodec.Decode(new NetDataReader(MessageCodec.Encode(sent)));
+            Assert.Equal(MeetingKind.Begin, got.Kind);
+            Assert.Equal("caravan_template_vlandia_1", got.PartyId);
+
+            NetDataWriter w = MessageCodec.Encode(sent);
+            w.Data[2] = 7;
+            Assert.Throws<ProtocolException>(() => MessageCodec.Decode(new NetDataReader(w)));
+        }
+
+        [Fact]
         public void Inventory_command_rejects_unknown_kinds()
         {
             NetDataWriter w = MessageCodec.Encode(new InventoryCommand { Sequence = 1, Kind = InventoryKind.Party });

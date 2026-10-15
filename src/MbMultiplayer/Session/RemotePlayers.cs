@@ -110,6 +110,7 @@ namespace MbMultiplayer.Session
         public static void OnPlayerLeft(string heroId)
         {
             MobileParty party = CoopPlayersBehavior.FindHeroById(heroId)?.PartyBelongedTo;
+            if (party != null && party.LeaderHero?.StringId == heroId) RemoteMeetings.End(party, "the player left", tellClient: false);
             if (party != null && party.LeaderHero?.StringId == heroId && party.MapEvent == null)
             {
                 party.SetMoveModeHold();

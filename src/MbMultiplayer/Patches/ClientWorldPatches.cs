@@ -6,6 +6,8 @@ using System.Linq;
 using System.Reflection;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
+using TaleWorlds.CampaignSystem.Conversation;
+using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.GameMenus;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.Localization;
@@ -53,9 +55,31 @@ namespace MbMultiplayer.Patches
                     ModLog.Error($"[Client] Could not guard {method.DeclaringType?.Name}.{method.Name}", ex);
                 }
             }
+            // Battles start on the host (M4); a client's encounter never starts one itself.
+            harmony.Patch(AccessTools.Method(typeof(PlayerEncounter), nameof(PlayerEncounter.StartBattle)), prefix: block);
             harmony.Patch(AccessTools.Method(typeof(GameMenuOption), nameof(GameMenuOption.GetConditionsHold)),
                           postfix: new HarmonyMethod(AccessTools.Method(typeof(ClientWorldPatches), nameof(OptionCondition))));
+            harmony.Patch(AccessTools.Method(typeof(ConversationSentence), "RunClickableCondition"),
+                          postfix: new HarmonyMethod(AccessTools.Method(typeof(ClientWorldPatches), nameof(LineCondition))));
             ModLog.Info($"[Client] {patched} campaign actions are no-ops on a client");
+        }
+
+        /// <summary>
+        /// Player lines a client can choose so far: trading with a caravan, asking for news, leaving
+        /// in peace (M2.5b2). Others (robbing, quests...) are shown disabled.
+        /// </summary>
+        private static readonly HashSet<string> AllowedLines = new HashSet<string>
+        {
+            "caravan_buy_products", "caravan_trade_rumors", "caravan_trade_rumors_player_answer", "caravan_talk_leave",
+            "player_decided_to_not_fight_1", "player_decided_to_not_fight_2",
+            "player_caravan_trade_rumors", "player_caravan_talk_not_leave", "player_caravan_talk_leave", "player_caravan_nevermind",
+        };
+
+        private static void LineCondition(ConversationSentence __instance, ref bool __result)
+        {
+            if (!__result || CoopSession.Role != CoopRole.Client || !__instance.IsPlayer || AllowedLines.Contains(__instance.Id)) return;
+            __result = false;
+            __instance.HintText = NotYet;
         }
 
         private static bool Block(MethodBase __originalMethod)

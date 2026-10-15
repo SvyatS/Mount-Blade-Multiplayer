@@ -126,6 +126,9 @@ namespace MbMultiplayer.Session
                     case Core.Commands.InventoryCommand inventory:
                         Commands.HostCommands.OnInventory(p, inventory, reply => _server?.Send(p, reply));
                         break;
+                    case Core.Commands.PartyMeeting meeting:
+                        Commands.HostCommands.OnMeeting(p, meeting);
+                        break;
                 }
             };
 
@@ -144,6 +147,13 @@ namespace MbMultiplayer.Session
 
         /// <summary>Host: a command changed these objects; replicate them now rather than when the sweep gets there.</summary>
         public static void Touch(IEnumerable<object> objects) => _stateReplicator?.Touch(objects);
+
+        /// <summary>Host: sends a message to the player playing this hero, if they are in the game.</summary>
+        public static void SendToHero(Hero hero, IMessage message)
+        {
+            RemotePlayer player = _server?.Players.FirstOrDefault(p => p.HeroId == hero?.StringId && p.State == RemotePlayerState.InGame);
+            if (player != null) _server.Send(player, message);
+        }
 
         /// <summary>Defers captures until the host is on the campaign map (no saving inside missions).</summary>
         private sealed class HostWorldSource : IWorldSource
@@ -216,6 +226,7 @@ namespace MbMultiplayer.Session
                     else ApplyState(m);
                 }
                 else if (m is Core.Commands.InventoryResult result) Trade.ClientInventory.OnResult(result);
+                else if (m is Core.Commands.PartyMeeting meeting) ClientEncounters.OnMeeting(meeting);
                 else _clientReplicator?.OnMessage(m);
             };
             ModLog.Show($"Connecting to {host}:{port}...");
@@ -333,6 +344,7 @@ namespace MbMultiplayer.Session
             if (Campaign.Current != null)
             {
                 RemotePlayers.Tick();
+                RemoteMeetings.Tick();
                 _hostReplicator?.Tick();
                 _stateReplicator?.Tick();
             }
@@ -441,6 +453,7 @@ namespace MbMultiplayer.Session
             _pendingHeroCreations.Clear();
             _pendingWorld = null;
             _clientLoadStarted = false;
+            RemoteMeetings.Clear();
             RemotePlayers.Clear();
             Commands.ClientCommands.Attach(null);
             ClientEncounters.Attach(null);
