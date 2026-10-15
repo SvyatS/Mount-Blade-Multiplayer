@@ -199,6 +199,7 @@ namespace MbMultiplayer.Replication.State
             foreach (object touched in _touchedThisBatch)
             {
                 IndexRoster(touched); // its array may have been replaced
+                if (touched is TaleWorlds.CampaignSystem.Roster.ItemRoster items) DiagnoseItemRoster(items, batch.Sequence);
                 Materializer.RefreshRoster(touched);
             }
             _touchedThisBatch.Clear();
@@ -235,6 +236,56 @@ namespace MbMultiplayer.Replication.State
         }
 
         public long PartiesRemoved { get; private set; }
+
+        private int _rosterDiagnostics;
+
+        /// <summary>Diagnostics: an item roster whose counted elements include an empty one (NRE in its stats).</summary>
+        private void DiagnoseItemRoster(TaleWorlds.CampaignSystem.Roster.ItemRoster roster, uint sequence)
+        {
+            if (_rosterDiagnostics >= 10) return;
+            var data = (TaleWorlds.Core.ItemRosterElement[])ItemRosterData.GetValue(roster);
+            int count = roster.Count;
+            var empty = new List<int>();
+            for (int i = 0; i < count && data != null && i < data.Length; i++)
+            {
+                if (data[i].EquipmentElement.Item == null) empty.Add(i);
+            }
+            if (data != null && empty.Count == 0 && count <= data.Length) return;
+            _rosterDiagnostics++;
+            int arrayId = data != null && _containerIds.TryGetValue(data, out int id) ? id : -1;
+            // Ask the host how its copy looks right now (logged by OnDetail).
+            if (SendToHost != null && _objectIds.TryGetValue(roster, out int rosterId))
+            {
+                SendToHost(new CheckDetailRequest { Containers = false, Start = (uint)(rosterId / StateCheck.BlockSize * StateCheck.BlockSize), Mask = 1u << (rosterId % StateCheck.BlockSize) });
+                if (arrayId >= 0)
+                {
+                    SendToHost(new CheckDetailRequest { Containers = true, Start = (uint)(arrayId / StateCheck.BlockSize * StateCheck.BlockSize), Mask = 1u << (arrayId % StateCheck.BlockSize) });
+                }
+            }
+            ModLog.Error($"[State] Item roster #{(_objectIds.TryGetValue(roster, out int rid) ? rid : -1)} in batch {sequence}: count {count}, " +
+                         $"array #{arrayId} length {data?.Length.ToString() ?? "null"}, empty elements at [{string.Join(",", empty.Take(10))}], " +
+                         $"owner {OwnerOfObject(roster)}");
+        }
+
+        private int _replacedArrays;
+
+        /// <summary>Diagnostics only: which object member references this object (a full scan).</summary>
+        private string OwnerOfObject(object target)
+        {
+            foreach (object obj in _objects)
+            {
+                if (obj == null) continue;
+                ClassInfo info = ClassInfo.For(obj.GetType());
+                foreach (MemberAccess m in info.Members)
+                {
+                    if (m.Codec.Kind == ValueKind.Object && ReferenceEquals(m.Get(obj), target))
+                    {
+                        return $"{obj.GetType().Name} {(obj as TaleWorlds.ObjectSystem.MBObjectBase)?.StringId}.{m.Name}";
+                    }
+                }
+            }
+            return "?";
+        }
 
         private static Type ReadType(NetReaderAdapter adapter)
         {
@@ -287,6 +338,9 @@ namespace MbMultiplayer.Replication.State
             object result = ContainerInfo.For(container.GetType()).ReadInto(r, container, this, adapter);
             if (!ReferenceEquals(result, container))
             {
+                // A host array never changes length; a different length means the numbering is off, and
+                // whatever holds the old array keeps it.
+                if (_replacedArrays++ < 10) ModLog.Error($"[State] Container #{id} {container.GetType().Name} arrived with another length; replaced");
                 _containers[id] = result;
                 _containerIds.Remove(container);
                 _containerIds[result] = id;

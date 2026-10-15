@@ -238,11 +238,19 @@ namespace MbMultiplayer.Replication.State
             for (int i = 0; i < old.Length; i++)
             {
                 if (!info.IsSwept(i)) continue;
-                ulong h = info.Members[i].Codec.Hash(info.Members[i].Get(obj), this);
+                object value = info.Members[i].Get(obj);
+                ulong h = info.Members[i].Codec.Hash(value, this);
                 if (h != old[i])
                 {
                     old[i] = h;
                     _changed.Add(i);
+                    // A member now holding another container (a roster's grown element array): record
+                    // the new owner at once, so the container's own changes bring the owner along.
+                    // Waiting for the coupled pass below is not enough: this check may be uncoupled.
+                    if (value != null && info.Members[i].Codec.Kind == ValueKind.Container)
+                    {
+                        _containerOwner[(int)ContainerKey(value)] = id;
+                    }
                 }
             }
             bool changed = _changed.Count > 0;

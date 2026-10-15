@@ -193,6 +193,10 @@ namespace MbMultiplayer.Replication.State
                     SendChecks();
                 }
             }
+            // Objects and containers first referenced this frame get their contents written now, in the
+            // same state their baselines are taken in. Writing them only when the batch is sent (up to
+            // 200 ms later) could pair a roster's older count with its newer element array.
+            foreach (Peer peer in _peers.Values) peer.Space.FlushPending();
             // Baselines of newly referenced objects are taken in the same frame they were encoded.
             _master.SettleNewObjects();
 

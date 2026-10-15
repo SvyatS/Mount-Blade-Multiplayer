@@ -295,6 +295,9 @@ namespace MbMultiplayer.Session
                 return;
             }
 
+            // The map screen starts the party AI as a background task after the frame; it runs until
+            // the next campaign tick. The replicators read the world, so they must not run beside it.
+            Campaign.Current?.WaitAsyncTasks();
             Patches.HostAiTickPatches.EnsureThought();
             _server?.Poll();
             if (Campaign.Current != null)

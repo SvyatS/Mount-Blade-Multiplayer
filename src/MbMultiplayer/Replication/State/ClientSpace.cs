@@ -125,8 +125,11 @@ namespace MbMultiplayer.Replication.State
             ContainerInfo.For(container.GetType()).Write(_sets, container, this, _setsAdapter);
         }
 
-        /// <summary>Writes the full contents of everything created for this client in this batch.</summary>
-        private void FlushPending()
+        /// <summary>
+        /// Writes the full contents of everything created for this client since the last call. The
+        /// host calls it every frame, so contents match the state the master's baselines are taken in.
+        /// </summary>
+        public void FlushPending()
         {
             while (_pendingObjects.Count > 0 || _pendingContainers.Count > 0)
             {
