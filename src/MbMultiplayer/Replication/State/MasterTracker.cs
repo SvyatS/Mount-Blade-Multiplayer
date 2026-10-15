@@ -210,6 +210,30 @@ namespace MbMultiplayer.Replication.State
             }
         }
 
+        /// <summary>
+        /// Checks one object and the containers its members hold right away instead of at the sweep's
+        /// next pass (seconds later): a player's command changed it, and the player should see the
+        /// result at once. Unknown objects are left to the sweep.
+        /// </summary>
+        public void CheckNow(object obj, Action<object, List<int>> onObjectChanged, Action<object> onContainerChanged)
+        {
+            if (obj == null || !_objectIds.TryGetValue(obj, out int id)) return;
+            CheckObject(id, onObjectChanged, onContainerChanged, couple: true);
+            // An unchanged object does not check its containers (e.g. a roster whose count stayed the
+            // same while its elements changed), so check them here.
+            ClassInfo info = ClassInfo.For(obj.GetType());
+            if (info.IsWholeTypeExcluded) return;
+            for (int i = 0; i < info.Members.Length; i++)
+            {
+                if (!info.IsSwept(i) || info.Members[i].Codec.Kind != ValueKind.Container) continue;
+                object container = info.Members[i].Get(obj);
+                if (container != null && _containerIds.TryGetValue(container, out int cid))
+                {
+                    CheckContainer(cid, onObjectChanged, onContainerChanged, couple: true);
+                }
+            }
+        }
+
         /// <summary>Checks everything once, synchronously (before capturing the world for a new player).</summary>
         public void SweepAll(Action<object, List<int>> onObjectChanged, Action<object> onContainerChanged)
         {

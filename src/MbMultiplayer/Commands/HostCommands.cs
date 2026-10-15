@@ -1,6 +1,8 @@
 using MbMultiplayer.Core.Commands;
 using MbMultiplayer.Core.Session;
 using MbMultiplayer.Session;
+using System;
+using System.Collections.Generic;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.Party;
@@ -31,6 +33,15 @@ namespace MbMultiplayer.Commands
             MobileParty party = hero?.PartyBelongedTo;
             string error = party == null || party.LeaderHero != hero ? "the player leads no party" : RemoteEncounters.Apply(party, command);
             ModLog.Info($"[Commands] {player.Name}: {command}{(error != null ? " refused: " + error : "")}");
+        }
+
+        public static void OnInventory(RemotePlayer player, InventoryCommand command, Action<InventoryResult> reply)
+        {
+            var touched = new List<object>();
+            InventoryResult result = Trade.HostInventory.Apply(player, command, touched);
+            ModLog.Info($"[Commands] {player.Name}: inventory {command} -> {result}");
+            if (result.Applied) CoopSession.Touch(touched);
+            reply(result);
         }
 
         private static string Apply(RemotePlayer player, MoveParty command)

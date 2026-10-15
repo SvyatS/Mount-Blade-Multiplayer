@@ -62,6 +62,54 @@ namespace MbMultiplayer.Core.Tests
         }
 
         [Fact]
+        public void Inventory_command_round_trips_with_its_transfers()
+        {
+            var sent = new InventoryCommand
+            {
+                Sequence = 300,
+                Kind = InventoryKind.SettlementTrade,
+                TargetId = "town_V1",
+                AcceptTraderOffer = true,
+                ClientTotal = -1250,
+            };
+            sent.Transfers.Add(new ItemTransfer { Amount = 12, FromSide = 0, ToSide = 1, ItemId = "grain", ElementAmount = 40 });
+            sent.Transfers.Add(new ItemTransfer
+            {
+                Amount = 1, FromSide = 1, ToSide = 3, ItemId = "sword_1", ModifierId = "rusty", ElementAmount = 1,
+                ToEquipmentIndex = 0, CharacterId = "lord_mbmp_1",
+            });
+
+            var got = (InventoryCommand)MessageCodec.Decode(new NetDataReader(MessageCodec.Encode(sent)));
+            Assert.Equal(300u, got.Sequence);
+            Assert.Equal(InventoryKind.SettlementTrade, got.Kind);
+            Assert.Equal("town_V1", got.TargetId);
+            Assert.True(got.AcceptTraderOffer);
+            Assert.Equal(-1250, got.ClientTotal);
+            Assert.Equal(2, got.Transfers.Count);
+            Assert.Equal("grain", got.Transfers[0].ItemId);
+            Assert.Equal(12, got.Transfers[0].Amount);
+            Assert.Equal(-1, got.Transfers[0].FromEquipmentIndex);
+            Assert.Equal("rusty", got.Transfers[1].ModifierId);
+            Assert.Equal(3, got.Transfers[1].ToSide);
+            Assert.Equal(0, got.Transfers[1].ToEquipmentIndex);
+            Assert.Equal("lord_mbmp_1", got.Transfers[1].CharacterId);
+
+            var result = new InventoryResult { Sequence = 300, Applied = false, Total = 17, Error = "not enough gold" };
+            var back = (InventoryResult)MessageCodec.Decode(new NetDataReader(MessageCodec.Encode(result)));
+            Assert.False(back.Applied);
+            Assert.Equal(17, back.Total);
+            Assert.Equal("not enough gold", back.Error);
+        }
+
+        [Fact]
+        public void Inventory_command_rejects_unknown_kinds()
+        {
+            NetDataWriter w = MessageCodec.Encode(new InventoryCommand { Sequence = 1, Kind = InventoryKind.Party });
+            w.Data[3] = 9; // type (2 bytes), sequence (1 byte), kind
+            Assert.Throws<ProtocolException>(() => MessageCodec.Decode(new NetDataReader(w)));
+        }
+
+        [Fact]
         public void Throttle_limits_points_and_always_delivers_the_latest()
         {
             var throttle = new CommandThrottle();

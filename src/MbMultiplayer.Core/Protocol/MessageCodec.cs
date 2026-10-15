@@ -33,6 +33,8 @@ namespace MbMultiplayer.Core.Protocol
             [MessageType.CheckDetail] = () => new Replication.CheckDetail(),
             [MessageType.MoveParty] = () => new Commands.MoveParty(),
             [MessageType.SettlementCommand] = () => new Commands.SettlementCommand(),
+            [MessageType.InventoryCommand] = () => new Commands.InventoryCommand(),
+            [MessageType.InventoryResult] = () => new Commands.InventoryResult(),
         };
 
         public static void Register(MessageType type, Func<IMessage> factory)

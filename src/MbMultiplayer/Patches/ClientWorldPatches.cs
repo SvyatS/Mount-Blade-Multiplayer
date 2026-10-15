@@ -21,8 +21,8 @@ namespace MbMultiplayer.Patches
     /// </summary>
     internal static class ClientWorldPatches
     {
-        /// <summary>Menu options a client can use so far: leaving a town, castle or village.</summary>
-        private static readonly HashSet<string> AllowedOptions = new HashSet<string> { "town_leave", "leave" };
+        /// <summary>Menu options a client can use so far: leaving a town, castle or village; its market.</summary>
+        private static readonly HashSet<string> AllowedOptions = new HashSet<string> { "town_leave", "leave", "trade" };
 
         private static readonly TextObject NotYet = new TextObject("{=mbmp_not_yet}Not available in co-op yet");
         private static readonly Action<GameMenuOption, TextObject> SetTooltip =

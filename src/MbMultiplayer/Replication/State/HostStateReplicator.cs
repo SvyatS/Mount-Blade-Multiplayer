@@ -176,6 +176,16 @@ namespace MbMultiplayer.Replication.State
 
         public void OnPlayerLeft(RemotePlayer player) => _peers.Remove(player);
 
+        /// <summary>
+        /// A command changed these objects: send their changes with the next batch instead of when the
+        /// sweep reaches them. Must run before this frame's <see cref="Tick"/> (it settles new objects).
+        /// </summary>
+        public void Touch(IEnumerable<object> objects)
+        {
+            if (_peers.Count == 0 || _master.ObjectCount == 0) return;
+            foreach (object obj in objects) _master.CheckNow(obj, OnObjectChanged, OnContainerChanged);
+        }
+
         public void Tick()
         {
             if (_peers.Count == 0 || _master.ObjectCount == 0) return;

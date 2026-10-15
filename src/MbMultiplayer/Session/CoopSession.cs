@@ -123,6 +123,9 @@ namespace MbMultiplayer.Session
                     case Core.Commands.SettlementCommand settlement:
                         Commands.HostCommands.OnSettlement(p, settlement);
                         break;
+                    case Core.Commands.InventoryCommand inventory:
+                        Commands.HostCommands.OnInventory(p, inventory, reply => _server?.Send(p, reply));
+                        break;
                 }
             };
 
@@ -138,6 +141,9 @@ namespace MbMultiplayer.Session
                 Reset("server start failed");
             }
         }
+
+        /// <summary>Host: a command changed these objects; replicate them now rather than when the sweep gets there.</summary>
+        public static void Touch(IEnumerable<object> objects) => _stateReplicator?.Touch(objects);
 
         /// <summary>Defers captures until the host is on the campaign map (no saving inside missions).</summary>
         private sealed class HostWorldSource : IWorldSource
@@ -202,13 +208,34 @@ namespace MbMultiplayer.Session
             _clientReplicator = new ClientReplicator();
             _client.GameMessage += m =>
             {
-                if (m is Core.Replication.StateBatch batch) _stateApplier?.Apply(batch);
-                else if (m is Core.Replication.StateCheck check) _stateApplier?.Check(check);
-                else if (m is Core.Replication.CheckDetail detail) _stateApplier?.OnDetail(detail);
+                if (m is Core.Replication.StateBatch || m is Core.Replication.StateCheck || m is Core.Replication.CheckDetail)
+                {
+                    // An open inventory screen works on the local world (Trade.ClientInventory): hold the
+                    // host's state back until it is closed, keeping the order.
+                    if (Trade.ClientInventory.IsEditing || _heldState.Count > 0) _heldState.Enqueue(m);
+                    else ApplyState(m);
+                }
+                else if (m is Core.Commands.InventoryResult result) Trade.ClientInventory.OnResult(result);
                 else _clientReplicator?.OnMessage(m);
             };
             ModLog.Show($"Connecting to {host}:{port}...");
             _client.Connect(host, port);
+        }
+
+        private static readonly Queue<IMessage> _heldState = new Queue<IMessage>();
+
+        private static void ApplyState(IMessage m)
+        {
+            if (m is Core.Replication.StateBatch batch) _stateApplier?.Apply(batch);
+            else if (m is Core.Replication.StateCheck check) _stateApplier?.Check(check);
+            else if (m is Core.Replication.CheckDetail detail) _stateApplier?.OnDetail(detail);
+        }
+
+        private static void ReleaseHeldState()
+        {
+            if (_heldState.Count == 0 || Trade.ClientInventory.IsEditing) return;
+            ModLog.Info($"[State] Applying {_heldState.Count} message(s) held back while the inventory was open");
+            while (_heldState.Count > 0) ApplyState(_heldState.Dequeue());
         }
 
         private static void OnClientStateChanged(ClientState state)
@@ -360,6 +387,7 @@ namespace MbMultiplayer.Session
                 ClientSession client = _client;
                 Commands.ClientCommands.Attach(command => client.Send(command, Delivery.ReliableOrdered));
                 ClientEncounters.Attach(command => client.Send(command, Delivery.ReliableOrdered));
+                Trade.ClientInventory.Attach(command => client.Send(command, Delivery.ReliableOrdered));
                 ModLog.Show($"You are {Hero.MainHero.Name} of clan {Clan.PlayerClan.Name} (slot {_client.Slot}).");
             }
 
@@ -367,6 +395,7 @@ namespace MbMultiplayer.Session
             if (_client.State == ClientState.InGame && Campaign.Current != null)
             {
                 _clientReplicator?.Tick(dt);
+                ReleaseHeldState();
                 _stateApplier?.Tick();
                 Commands.ClientCommands.Tick();
                 ClientEncounters.Tick();
@@ -415,6 +444,8 @@ namespace MbMultiplayer.Session
             RemotePlayers.Clear();
             Commands.ClientCommands.Attach(null);
             ClientEncounters.Attach(null);
+            Trade.ClientInventory.Attach(null);
+            _heldState.Clear();
             if (Campaign.Current != null)
             {
                 Campaign.Current.SetTimeControlModeLock(false);

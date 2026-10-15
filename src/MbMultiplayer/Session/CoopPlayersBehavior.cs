@@ -29,6 +29,34 @@ namespace MbMultiplayer.Session
         {
             dataStore.SyncData("mbmp_heroByPlayer", ref _heroByPlayer);
             if (_heroByPlayer == null) _heroByPlayer = new Dictionary<string, string>();
+            SyncTradeHistories(dataStore);
+        }
+
+        // Hero id → that player's Trade skill purchase history (the game's own dictionary type, which
+        // its save system already defines; Trade.PlayerTradeHistory). Saved one record per hero.
+        private readonly Dictionary<string, object> _tradeHistories = new Dictionary<string, object>();
+
+        private void SyncTradeHistories(IDataStore dataStore)
+        {
+            List<string> heroes = dataStore.IsSaving ? _tradeHistories.Keys.ToList() : null;
+            dataStore.SyncData("mbmp_tradeHistoryHeroes", ref heroes);
+            if (heroes == null) return;
+            foreach (string heroId in heroes)
+            {
+                object history = dataStore.IsSaving ? _tradeHistories[heroId] : null;
+                dataStore.SyncData("mbmp_tradeHistory_" + heroId, ref history);
+                if (dataStore.IsLoading && history != null) _tradeHistories[heroId] = history;
+            }
+        }
+
+        public object TradeHistoryOf(string heroId, System.Func<object> create)
+        {
+            if (!_tradeHistories.TryGetValue(heroId, out object history))
+            {
+                history = create();
+                _tradeHistories[heroId] = history;
+            }
+            return history;
         }
 
         public Hero FindHero(string playerId) =>
