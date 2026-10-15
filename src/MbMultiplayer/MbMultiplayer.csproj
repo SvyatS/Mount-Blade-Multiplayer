@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <RootNamespace>MbMultiplayer</RootNamespace>
+    <AssemblyName>MbMultiplayer</AssemblyName>
+    <ModuleId>MbMultiplayer</ModuleId>
+    <ModuleDir>$(GameModules)\$(ModuleId)</ModuleDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Compile-time only; the game loads its own assemblies at runtime. -->
+    <Reference Include="$(GameBin)\TaleWorlds.*.dll"
+               Exclude="$(GameBin)\TaleWorlds.Native.dll;$(GameBin)\TaleWorlds.MountAndBlade.Multiplayer.Test.dll;$(GameBin)\TaleWorlds.Diamond.AccessProvider.*.dll;$(GameBin)\TaleWorlds.PlatformService.*.dll"
+               Private="false" />
+    <Reference Include="$(GameModules)\SandBox\bin\Win64_Shipping_Client\SandBox.dll" Private="false" />
+    <Reference Include="$(GameModules)\StoryMode\bin\Win64_Shipping_Client\StoryMode.dll" Private="false" />
+  </ItemGroup>
+
+  <!-- Deploy into <Game>\Modules\MbMultiplayer after every build. -->
+  <Target Name="DeployModule" AfterTargets="Build">
+    <Copy SourceFiles="$(OutDir)$(AssemblyName).dll;$(OutDir)$(AssemblyName).pdb" DestinationFolder="$(ModuleDir)\bin\Win64_Shipping_Client" />
+    <Copy SourceFiles="..\..\module\SubModule.xml" DestinationFolder="$(ModuleDir)" />
+    <Message Importance="high" Text="Deployed $(ModuleId) to $(ModuleDir)" />
+  </Target>
+
+</Project>

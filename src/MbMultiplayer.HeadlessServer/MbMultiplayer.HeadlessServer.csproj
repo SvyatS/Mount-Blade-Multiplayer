@@ -1,0 +1,54 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Spike S1: campaign server process without the native engine (no graphics, no window).
+    Derived from BannerlordCoop MIT snapshot 827b114, source/ServerHeadless. See THIRD_PARTY_NOTICES.md.
+  -->
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net472</TargetFramework>
+    <RootNamespace>MbMultiplayer.HeadlessServer</RootNamespace>
+    <AssemblyName>MbMultiplayer.HeadlessServer</AssemblyName>
+    <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
+    <GenerateBindingRedirectsOutputType>true</GenerateBindingRedirectsOutputType>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Krafs.Publicizer" Version="2.3.0">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+    <PackageReference Include="Lib.Harmony" Version="2.4.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Publicize Include="TaleWorlds.MountAndBlade" />
+    <Publicize Include="TaleWorlds.Core" />
+    <Publicize Include="TaleWorlds.CampaignSystem" />
+    <Publicize Include="SandBox" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Publicized references: must NOT be Private=false (that suppresses the publicized assembly). -->
+    <Reference Include="TaleWorlds.MountAndBlade"><HintPath>$(GameBin)\TaleWorlds.MountAndBlade.dll</HintPath></Reference>
+    <Reference Include="TaleWorlds.Core"><HintPath>$(GameBin)\TaleWorlds.Core.dll</HintPath></Reference>
+    <Reference Include="TaleWorlds.CampaignSystem"><HintPath>$(GameBin)\TaleWorlds.CampaignSystem.dll</HintPath></Reference>
+    <Reference Include="SandBox"><HintPath>$(GameModules)\SandBox\bin\Win64_Shipping_Client\SandBox.dll</HintPath></Reference>
+
+    <!-- Everything else: compile-time only, loaded from the install directory at runtime. -->
+    <Reference Include="$(GameBin)\TaleWorlds.*.dll"
+               Exclude="$(GameBin)\TaleWorlds.MountAndBlade.dll;$(GameBin)\TaleWorlds.Core.dll;$(GameBin)\TaleWorlds.CampaignSystem.dll;$(GameBin)\TaleWorlds.Native.dll;$(GameBin)\TaleWorlds.MountAndBlade.Multiplayer.Test.dll;$(GameBin)\TaleWorlds.Diamond.AccessProvider.*.dll;$(GameBin)\TaleWorlds.PlatformService.*.dll"
+               Private="false" />
+    <Reference Include="$(GameModules)\SandBox\bin\Win64_Shipping_Client\SandBox.View.dll" Private="false" />
+    <Reference Include="$(GameModules)\Native\bin\Win64_Shipping_Client\TaleWorlds.MountAndBlade.View.dll" Private="false" />
+  </ItemGroup>
+
+  <!-- The publicized references get copied to the output. Remove the copies so every game assembly
+       loads once, from the install directory (a second identity breaks the save system's type table). -->
+  <Target Name="RemoveGameAssemblyCopies" AfterTargets="Build">
+    <Delete Files="$(OutDir)TaleWorlds.MountAndBlade.dll;$(OutDir)TaleWorlds.Core.dll;$(OutDir)TaleWorlds.CampaignSystem.dll;$(OutDir)SandBox.dll" />
+  </Target>
+
+</Project>
