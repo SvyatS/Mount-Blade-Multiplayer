@@ -182,6 +182,133 @@ namespace MbMultiplayer.Core.Replication
         public byte[] GetPayload() => Compressed ? Compression.Inflate(Payload, UncompressedLength) : Payload;
     }
 
+    /// <summary>
+    /// Server → client (reliable ordered, after the state batches it refers to): hashes of blocks of
+    /// objects (or containers) in the client's numbering. Mask bit i set = id Start+i is included
+    /// (the host only includes objects whose current state has been fully sent).
+    /// </summary>
+    public sealed class StateCheck : IMessage
+    {
+        public MessageType Type => MessageType.StateCheck;
+
+        public const int BlockSize = 32;
+
+        public struct Block
+        {
+            public uint Start;
+            public uint Mask;
+            public ulong Hash;
+        }
+
+        public bool Containers;
+        public readonly List<Block> Blocks = new List<Block>();
+
+        public void Write(NetDataWriter w)
+        {
+            w.Put(Containers);
+            w.PutVarUInt((uint)Blocks.Count);
+            foreach (Block b in Blocks)
+            {
+                w.PutVarUInt(b.Start);
+                w.Put(b.Mask);
+                w.Put(b.Hash);
+            }
+        }
+
+        public void Read(NetDataReader r)
+        {
+            Containers = r.GetBool();
+            uint count = r.GetVarUInt();
+            if (count > 100000) throw new ProtocolException("too many check blocks");
+            Blocks.Clear();
+            for (int i = 0; i < count; i++)
+            {
+                Blocks.Add(new Block { Start = r.GetVarUInt(), Mask = r.GetUInt(), Hash = r.GetULong() });
+            }
+        }
+    }
+
+    /// <summary>Client → server: send per-member detail for the objects of a mismatched block.</summary>
+    public sealed class CheckDetailRequest : IMessage
+    {
+        public MessageType Type => MessageType.CheckDetailRequest;
+
+        public bool Containers;
+        public uint Start;
+        public uint Mask;
+
+        public void Write(NetDataWriter w)
+        {
+            w.Put(Containers);
+            w.PutVarUInt(Start);
+            w.Put(Mask);
+        }
+
+        public void Read(NetDataReader r)
+        {
+            Containers = r.GetBool();
+            Start = r.GetVarUInt();
+            Mask = r.GetUInt();
+        }
+    }
+
+    /// <summary>
+    /// Server → client: per item, the hash and a short preview of each member (objects) or element
+    /// (containers), for pinpointing a desync. Diagnostic only, rare.
+    /// </summary>
+    public sealed class CheckDetail : IMessage
+    {
+        public MessageType Type => MessageType.CheckDetail;
+
+        public sealed class Item
+        {
+            public uint Id;
+            public bool Clean;
+            public ulong[] Hashes = new ulong[0];
+            public string[] Previews = new string[0];
+        }
+
+        public bool Containers;
+        public readonly List<Item> Items = new List<Item>();
+
+        public void Write(NetDataWriter w)
+        {
+            w.Put(Containers);
+            w.PutVarUInt((uint)Items.Count);
+            foreach (Item item in Items)
+            {
+                w.PutVarUInt(item.Id);
+                w.Put(item.Clean);
+                w.PutVarUInt((uint)item.Hashes.Length);
+                for (int i = 0; i < item.Hashes.Length; i++)
+                {
+                    w.Put(item.Hashes[i]);
+                    w.Put(item.Previews[i] ?? "");
+                }
+            }
+        }
+
+        public void Read(NetDataReader r)
+        {
+            Containers = r.GetBool();
+            uint count = r.GetVarUInt();
+            Items.Clear();
+            for (int n = 0; n < count; n++)
+            {
+                var item = new Item { Id = r.GetVarUInt(), Clean = r.GetBool() };
+                int members = (int)r.GetVarUInt();
+                item.Hashes = new ulong[members];
+                item.Previews = new string[members];
+                for (int i = 0; i < members; i++)
+                {
+                    item.Hashes[i] = r.GetULong();
+                    item.Previews[i] = r.GetString();
+                }
+                Items.Add(item);
+            }
+        }
+    }
+
     public static class Digest
     {
         /// <summary>Sum of mixed ids: order-independent, and unlike XOR, duplicates do not cancel out.</summary>

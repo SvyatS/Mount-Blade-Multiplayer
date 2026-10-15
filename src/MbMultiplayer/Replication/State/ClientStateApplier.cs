@@ -3,6 +3,7 @@ using MbMultiplayer.Core.Protocol;
 using MbMultiplayer.Core.Replication;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using TaleWorlds.SaveSystem.Definition;
 
 namespace MbMultiplayer.Replication.State
@@ -12,10 +13,128 @@ namespace MbMultiplayer.Replication.State
     /// after loading (identical to the host's capture, S5); batches create objects and set members
     /// and container contents in that numbering.
     /// </summary>
-    internal sealed class ClientStateApplier : IRefDecoder
+    internal sealed class ClientStateApplier : IRefDecoder, IRefHasher
     {
         private readonly List<object> _objects;
         private readonly List<object> _containers;
+        private readonly Dictionary<object, int> _objectIds = new Dictionary<object, int>(65536, ReferenceComparer.Instance);
+        private readonly Dictionary<object, int> _containerIds = new Dictionary<object, int>(65536, ReferenceComparer.Instance);
+        private long _checkedBlocks, _mismatchedBlocks, _checkedItems;
+
+        ulong IRefHasher.ObjectKey(object obj) => _objectIds.TryGetValue(obj, out int id) ? (ulong)id : StateHash.UnknownReference;
+        ulong IRefHasher.ContainerKey(object container) =>
+            _containerIds.TryGetValue(container, out int id) ? (ulong)id : StateHash.UnknownReference;
+
+        /// <summary>Compares the host's block hashes with the same hashes over the local world.</summary>
+        public void Check(StateCheck check)
+        {
+            List<object> items = check.Containers ? _containers : _objects;
+            int requestsThisCheck = 0;
+            foreach (StateCheck.Block block in check.Blocks)
+            {
+                _checkedBlocks++;
+                ulong hash = Fnv.Offset;
+                var types = new List<string>();
+                for (int i = 0; i < StateCheck.BlockSize; i++)
+                {
+                    if ((block.Mask & (1u << i)) == 0) continue;
+                    _checkedItems++;
+                    int id = (int)block.Start + i;
+                    object item = id < items.Count ? items[id] : null;
+                    ulong h = item == null ? StateHash.UnknownReference
+                        : check.Containers ? StateHash.Container(item, this) : StateHash.Object(item, this);
+                    hash = StateHash.Combine(hash, h);
+                    types.Add(item?.GetType().Name ?? "<missing>");
+                }
+                if (hash != block.Hash)
+                {
+                    _mismatchedBlocks++;
+                    if (_mismatchedBlocks <= 30)
+                    {
+                        ModLog.Error($"[Check] DESYNC in {(check.Containers ? "containers" : "objects")} {block.Start}..{block.Start + StateCheck.BlockSize - 1}: " +
+                                     string.Join(", ", types.GroupBy(t => t).Select(g => $"{g.Key}×{g.Count()}")));
+                    }
+                    // Every mismatch is reported: the host answers with detail and re-sends the state.
+                    if (requestsThisCheck++ < MaxDetailRequestsPerCheck && SendToHost != null)
+                    {
+                        _detailRequests++;
+                        SendToHost(new CheckDetailRequest { Containers = check.Containers, Start = block.Start, Mask = block.Mask });
+                    }
+                }
+            }
+        }
+
+        public string CheckStats => $"checked {_checkedBlocks} blocks / {_checkedItems} items, mismatched {_mismatchedBlocks}";
+
+        private const int MaxDetailRequestsPerCheck = 8;
+        private int _detailRequests;
+        private int _detailLines;
+
+        /// <summary>Set by the session: sends a message to the host (reliable).</summary>
+        public Action<Core.Protocol.IMessage> SendToHost;
+
+        /// <summary>Logs exactly which members (or elements) differ from the host.</summary>
+        public void OnDetail(CheckDetail detail)
+        {
+            foreach (CheckDetail.Item item in detail.Items)
+            {
+                List<object> items = detail.Containers ? _containers : _objects;
+                object local = item.Id < items.Count ? items[(int)item.Id] : null;
+                if (local == null)
+                {
+                    LogDetail($"#{item.Id}: missing on the client");
+                    continue;
+                }
+
+                string label = $"{(detail.Containers ? "container" : "object")} #{item.Id} {local.GetType().Name} " +
+                               $"{(local as TaleWorlds.ObjectSystem.MBObjectBase)?.StringId}{(item.Clean ? "" : " (host: not clean)")}" +
+                               (detail.Containers ? $" owned by {OwnerOf(local)}" : "");
+                if (detail.Containers)
+                {
+                    StateHash.ContainerDetail(local, this, out ulong[] hashes, out string[] previews);
+                    if (hashes.Length != item.Hashes.Length) LogDetail($"{label}: {item.Hashes.Length} elements on host, {hashes.Length} here");
+                    for (int i = 0; i < Math.Min(hashes.Length, item.Hashes.Length); i++)
+                    {
+                        if (hashes[i] != item.Hashes[i])
+                        {
+                            LogDetail($"{label}: element {i}: host '{item.Previews[i]}', here '{previews[i]}'");
+                            break;
+                        }
+                    }
+                }
+                else
+                {
+                    StateHash.ObjectDetail(local, this, out ulong[] hashes, out string[] previews, out string[] names);
+                    for (int i = 0; i < Math.Min(hashes.Length, item.Hashes.Length); i++)
+                    {
+                        if (hashes[i] != item.Hashes[i]) LogDetail($"{label}: {names[i]}: host '{item.Previews[i]}', here '{previews[i]}'");
+                    }
+                }
+            }
+        }
+
+        /// <summary>Diagnostics only: which object member holds this container (a full scan).</summary>
+        private string OwnerOf(object container)
+        {
+            foreach (object obj in _objects)
+            {
+                if (obj == null) continue;
+                ClassInfo info = ClassInfo.For(obj.GetType());
+                foreach (MemberAccess m in info.Members)
+                {
+                    if (m.Codec.Kind == ValueKind.Container && ReferenceEquals(m.Get(obj), container))
+                    {
+                        return $"{obj.GetType().Name} {(obj as TaleWorlds.ObjectSystem.MBObjectBase)?.StringId}.{m.Name}";
+                    }
+                }
+            }
+            return "?";
+        }
+
+        private void LogDetail(string text)
+        {
+            if (_detailLines++ < 300) ModLog.Error("[Check] " + text);
+        }
         private uint _lastSequence;
         private long _batches, _ops, _bytes, _errors;
 
@@ -25,11 +144,13 @@ namespace MbMultiplayer.Replication.State
         {
             _objects = new List<object>(graph.Objects);
             _containers = new List<object>(graph.Containers);
+            for (int i = 0; i < _objects.Count; i++) _objectIds[_objects[i]] = i;
+            for (int i = 0; i < _containers.Count; i++) _containerIds[_containers[i]] = i;
             foreach (object obj in _objects) IndexRoster(obj);
         }
 
         public string Stats =>
-            $"{_batches} batches, {_ops} ops, {_bytes / 1024.0:F1} KB, {ObjectsCreated} objects created, {PartiesRemoved} parties removed, {_errors} errors, " +
+            $"{_batches} batches, {_ops} ops, {_bytes / 1024.0:F1} KB, {ObjectsCreated} objects created, {PartiesRemoved} parties removed, {_errors} errors, {CheckStats}, " +
             $"space {_objects.Count}/{_containers.Count}";
 
         public void Apply(StateBatch batch)
@@ -129,6 +250,7 @@ namespace MbMultiplayer.Replication.State
             Type type = ReadType(adapter);
             object created = ClassInfo.For(type).CreateUninitialized();
             Place(_objects, id, created);
+            _objectIds[created] = id;
             _createdThisBatch.Add(created);
             ObjectsCreated++;
         }
@@ -138,7 +260,9 @@ namespace MbMultiplayer.Replication.State
             int id = (int)r.GetVarUInt();
             Type type = ReadType(adapter);
             int arrayLength = (int)r.GetVarUInt();
-            Place(_containers, id, ContainerInfo.For(type).Create(arrayLength));
+            object container = ContainerInfo.For(type).Create(arrayLength);
+            Place(_containers, id, container);
+            _containerIds[container] = id;
         }
 
         private void SetMembers(NetDataReader r, NetReaderAdapter adapter)
@@ -161,7 +285,12 @@ namespace MbMultiplayer.Replication.State
             int id = (int)r.GetVarUInt();
             object container = Container(id);
             object result = ContainerInfo.For(container.GetType()).ReadInto(r, container, this, adapter);
-            if (!ReferenceEquals(result, container)) _containers[id] = result;
+            if (!ReferenceEquals(result, container))
+            {
+                _containers[id] = result;
+                _containerIds.Remove(container);
+                _containerIds[result] = id;
+            }
             if (_rosterOfArray.TryGetValue(container, out object roster)) _touchedThisBatch.Add(roster);
         }
 

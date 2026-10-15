@@ -125,8 +125,9 @@ namespace MbMultiplayer.Replication
                         t.Dirty = true; // retry later
                         continue;
                     }
-                    _unknownIds.Remove(pair.Key);
                 }
+                // Found (possibly via an index rebuilt for another party): no longer unknown.
+                if (_unknownIds.Count > 0) _unknownIds.Remove(pair.Key);
                 Vec2 previous = party.Position.ToVec2();
                 var next = new Vec2(t.X, t.Y);
                 party.Position = new CampaignVec2(next, party.Position.IsOnLand);
@@ -172,6 +173,14 @@ namespace MbMultiplayer.Replication
             int localCount = MobileParty.All.Count;
             ulong localHash = Digest.HashIds(MobileParty.All.Select(p => p.Id.SubId));
             bool match = localCount == digest.PartyCount && localHash == digest.PartySetHash;
+            if (_unknownIds.Count > 0)
+            {
+                var localIds = new HashSet<uint>(MobileParty.All.Select(p => p.Id.SubId));
+                int presentLocally = _unknownIds.Count(localIds.Contains);
+                uint sample = _unknownIds.First();
+                ModLog.Info($"[Repl] Unknown ids: {_unknownIds.Count}, of which present in MobileParty.All {presentLocally}; " +
+                            $"sample {sample}: track age {(_view.Tracks.TryGetValue(sample, out var tr) ? (_clock.Elapsed.TotalSeconds - tr.LastUpdate).ToString("F1") : "none")} s");
+            }
             string clock = _view != null ? $"clock lag {(digest.CampaignTicks - _view.DisplayTicks) / (double)CampaignClock.TicksPerSecond:F1} campaign-s" : "";
             ModLog.Info($"[Repl] Digest {(match ? "OK" : "MISMATCH")}: parties host {digest.PartyCount}, local {localCount}, " +
                         $"unknown ids now {_unknownIds.Count}; {clock}; received {_snapshots} snapshots, {_entries} entries; " +

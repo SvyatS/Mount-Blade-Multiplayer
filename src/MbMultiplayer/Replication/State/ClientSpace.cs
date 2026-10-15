@@ -12,8 +12,21 @@ namespace MbMultiplayer.Replication.State
     /// operation (into a separate buffer that precedes all member data in the batch) and queues its
     /// full contents, so the client can always resolve every reference in a batch.
     /// </summary>
-    internal sealed class ClientSpace : IRefEncoder
+    internal sealed class ClientSpace : IRefEncoder, IRefHasher
     {
+        private readonly List<object> _objectsById = new List<object>(65536);
+        private readonly List<object> _containersById = new List<object>(65536);
+
+        public int ObjectCount => _objectsById.Count;
+        public int ContainerCount => _containersById.Count;
+        public object ObjectAt(int id) => _objectsById[id];
+        public object ContainerAt(int id) => _containersById[id];
+
+        // IRefHasher in the client's numbering, without registering anything (desync check).
+        ulong IRefHasher.ObjectKey(object obj) => _objectIds.TryGetValue(obj, out int id) ? (ulong)id : StateHash.UnknownReference;
+        ulong IRefHasher.ContainerKey(object container) =>
+            _containerIds.TryGetValue(container, out int id) ? (ulong)id : StateHash.UnknownReference;
+
         // Default comparers on purpose: the client's numbering came from the save system's walk,
         // which uses them (WorldGraph mirrors it).
         private readonly Dictionary<object, int> _objectIds = new Dictionary<object, int>(65536);
@@ -32,8 +45,16 @@ namespace MbMultiplayer.Replication.State
 
         public ClientSpace(WorldGraph graph)
         {
-            foreach (object o in graph.Objects) _objectIds[o] = _nextObjectId++;
-            foreach (object c in graph.Containers) _containerIds[c] = _nextContainerId++;
+            foreach (object o in graph.Objects)
+            {
+                _objectIds[o] = _nextObjectId++;
+                _objectsById.Add(o);
+            }
+            foreach (object c in graph.Containers)
+            {
+                _containerIds[c] = _nextContainerId++;
+                _containersById.Add(c);
+            }
             _createsAdapter = new NetWriterAdapter(_creates);
             _setsAdapter = new NetWriterAdapter(_sets);
         }
@@ -48,6 +69,7 @@ namespace MbMultiplayer.Replication.State
 
             id = _nextObjectId++;
             _objectIds.Add(obj, id);
+            _objectsById.Add(obj);
             ObjectsCreated++;
             _creates.Put(StateOps.CreateObject);
             _creates.PutVarUInt((uint)id);
@@ -62,6 +84,7 @@ namespace MbMultiplayer.Replication.State
 
             id = _nextContainerId++;
             _containerIds.Add(container, id);
+            _containersById.Add(container);
             ContainersCreated++;
             ContainerInfo info = ContainerInfo.For(container.GetType());
             _creates.Put(StateOps.CreateContainer);

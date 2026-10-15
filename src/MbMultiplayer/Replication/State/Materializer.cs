@@ -110,7 +110,10 @@ namespace MbMultiplayer.Replication.State
         {
             if (Callbacks.TryGetValue(type, out MethodInfo[] methods)) return methods;
             TypeDefinition definition = SaveSystemAccess.GetClassDefinition(type);
-            methods = definition == null ? new MethodInfo[0] : definition.InitializationCallbacks.ToArray();
+            methods = definition == null ? new MethodInfo[0] : definition.InitializationCallbacks
+                // Reads a legacy member of pre-1.3 saves unconditionally; nothing to migrate in a live object.
+                .Where(m => !(m.DeclaringType == typeof(MobileParty) && m.Name == "OnLoad"))
+                .ToArray();
             Callbacks[type] = methods;
             return methods;
         }

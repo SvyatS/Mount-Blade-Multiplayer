@@ -32,10 +32,54 @@ namespace MbMultiplayer.Replication.State
         /// <summary>Completed full passes over all objects (for statistics).</summary>
         public int Sweeps { get; private set; }
 
+        // Peek mode: hashing for a cleanliness test must not register objects it meets.
+        private bool _peek;
+
+        /// <summary>
+        /// True if the object's current saveable state equals what the sweep last recorded (and so
+        /// what was sent to clients). Objects with changes not yet detected are not clean.
+        /// </summary>
+        public bool IsObjectClean(object obj)
+        {
+            if (!_objectIds.TryGetValue(obj, out int id) || _memberHashes[id] == null) return false;
+            ClassInfo info = ClassInfo.For(obj.GetType());
+            if (info.IsWholeTypeExcluded) return true;
+            ulong[] stored = _memberHashes[id];
+            _peek = true;
+            try
+            {
+                for (int i = 0; i < stored.Length; i++)
+                {
+                    if (info.IsSwept(i) && info.Members[i].Codec.Hash(info.Members[i].Get(obj), this) != stored[i]) return false;
+                }
+                return true;
+            }
+            finally
+            {
+                _peek = false;
+            }
+        }
+
+        public bool IsContainerClean(object container)
+        {
+            if (_excludedContainers.Contains(container)) return false; // not compared at all
+            if (!_containerIds.TryGetValue(container, out int id) || !_containerKnown[id]) return false;
+            _peek = true;
+            try
+            {
+                return HashContainer(container) == _containerHashes[id];
+            }
+            finally
+            {
+                _peek = false;
+            }
+        }
+
         public ulong ObjectKey(object obj)
         {
             if (!_objectIds.TryGetValue(obj, out int id))
             {
+                if (_peek) return StateHash.UnknownReference;
                 id = _objects.Count;
                 _objects.Add(obj);
                 _objectIds.Add(obj, id);
@@ -49,6 +93,7 @@ namespace MbMultiplayer.Replication.State
         {
             if (!_containerIds.TryGetValue(container, out int id))
             {
+                if (_peek) return StateHash.UnknownReference;
                 id = _containers.Count;
                 _containers.Add(container);
                 _containerIds.Add(container, id);
@@ -64,8 +109,29 @@ namespace MbMultiplayer.Replication.State
         {
             foreach (object o in graph.Objects) ObjectKey(o);
             foreach (object c in graph.Containers) ContainerKey(c);
+            MarkExcludedContainers(graph);
             SettleNewObjects();
         }
+
+        // Containers held by local-only members (e.g. the behaviors' save data dictionary) are as
+        // local as the member: never swept, never checked.
+        private readonly HashSet<object> _excludedContainers = new HashSet<object>(ReferenceComparer.Instance);
+
+        private void MarkExcludedContainers(WorldGraph graph)
+        {
+            foreach (object obj in graph.Objects)
+            {
+                ClassInfo info = ClassInfo.For(obj.GetType());
+                for (int i = 0; i < info.Members.Length; i++)
+                {
+                    if (!info.Excluded[i] || info.Members[i].Codec.Kind != ValueKind.Container) continue;
+                    object container = info.Members[i].Get(obj);
+                    if (container != null) _excludedContainers.Add(container);
+                }
+            }
+        }
+
+        public bool IsContainerExcluded(object container) => _excludedContainers.Contains(container);
 
         /// <summary>Takes baseline hashes of objects that were first referenced this frame.</summary>
         public void SettleNewObjects()
@@ -198,6 +264,7 @@ namespace MbMultiplayer.Replication.State
         {
             if (!_containerKnown[id]) return;
             object container = _containers[id];
+            if (_excludedContainers.Contains(container)) return;
             ulong h = HashContainer(container);
             if (h == _containerHashes[id]) return;
 

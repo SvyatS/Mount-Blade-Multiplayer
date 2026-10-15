@@ -275,7 +275,14 @@ namespace MbMultiplayer.Replication.State
             Excluded = Members.Select(m => ReplicationExclusions.IsLocalOnly(m.Name)).ToArray();
             FastChannel = Members.Select(m => ReplicationExclusions.IsFastChannel(m.Name)).ToArray();
             Volatile = Members.Select(m => ReplicationExclusions.IsVolatile(m.Name)).ToArray();
+            CheckExempt = Members.Select(m => ReplicationExclusions.IsCheckExempt(m.Name)).ToArray();
         }
+
+        /// <summary>Replicated but not compared by the desync check.</summary>
+        public readonly bool[] CheckExempt;
+
+        /// <summary>Members the desync check compares.</summary>
+        public bool IsChecked(int index) => IsSwept(index) && !Volatile[index] && !CheckExempt[index];
 
         /// <summary>Members the sweep watches.</summary>
         public bool IsSwept(int index) => !Excluded[index] && !FastChannel[index];
@@ -353,6 +360,24 @@ namespace MbMultiplayer.Replication.State
                 }
             }
             return h;
+        }
+
+        /// <summary>Per-element hashes (dictionary entries: key and value combined), for desync detail.</summary>
+        public List<ulong> ElementHashes(object container, IRefHasher refs)
+        {
+            var result = new List<ulong>();
+            if (Kind == ContainerType.Dictionary)
+            {
+                foreach (DictionaryEntry e in (IDictionary)container)
+                {
+                    result.Add(Fnv.Mix(_key.Hash(e.Key, refs), _value.Hash(e.Value, refs)));
+                }
+            }
+            else
+            {
+                foreach (object item in (IEnumerable)container) result.Add(_element.Hash(item, refs));
+            }
+            return result;
         }
 
         public int Count(object container) =>

@@ -27,6 +27,12 @@ namespace MbMultiplayer.Replication.State
             "Campaign._isMainPartyWaiting",
             "Campaign.LastTimeControlMode",
 
+            // Object-manager bookkeeping, set locally by registration (the loader changes it).
+            "MBObjectBase.IsRegistered",
+
+            // Save-time artefact: campaign behaviors' data dumped for saving, consumed by the loader.
+            "CampaignBehaviorDataStore._behaviorDict",
+
             // Host-only AI working state: clients never run the AI, so they never read these, and
             // they change almost every tick. (Bearing is derived on the client from the motion.)
             "MobileParty.Bearing",
@@ -65,6 +71,17 @@ namespace MbMultiplayer.Replication.State
         };
 
         public const double VolatileInterval = 5.0;
+
+        /// <summary>
+        /// Replicated, but not compared by the desync check: display code on each client legitimately
+        /// writes into them (e.g. name text objects get their variables set when shown).
+        /// </summary>
+        private static readonly HashSet<string> CheckExempt = new HashSet<string>
+        {
+            "TextObject.Attributes",
+        };
+
+        public static bool IsCheckExempt(string memberName) => CheckExempt.Contains(memberName);
 
         private static readonly HashSet<string> TypeNames = new HashSet<string>
         {

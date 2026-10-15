@@ -18,6 +18,9 @@ namespace MbMultiplayer.Core.Protocol
         PartySnapshot = 21,
         StateDigest = 22,
         StateBatch = 23,
+        StateCheck = 24,
+        CheckDetailRequest = 25,
+        CheckDetail = 26,
     }
 
     public interface IMessage

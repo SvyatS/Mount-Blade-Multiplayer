@@ -26,6 +26,97 @@ namespace MbMultiplayer.Replication.State
             public uint Sequence;
             public readonly Queue<StateBatch> Queued = new Queue<StateBatch>();
             public long BytesSent, Batches;
+            public int CheckObjectCursor, CheckContainerCursor;
+        }
+
+        private const double CheckInterval = 1.0;
+        private const int CheckBlocksPerKind = 40;
+        private double _nextCheck = 5.0;
+
+        /// <summary>
+        /// Desync check: right after a flush (the client applies these batches first), hash blocks of
+        /// the client's objects and containers whose state has been completely sent.
+        /// </summary>
+        private void SendChecks()
+        {
+            foreach (KeyValuePair<RemotePlayer, Peer> pair in _peers)
+            {
+                Peer peer = pair.Value;
+                if (!peer.Live) continue;
+                Send(pair.Key, peer, BuildCheck(peer, containers: false));
+                Send(pair.Key, peer, BuildCheck(peer, containers: true));
+            }
+        }
+
+        /// <summary>Diagnostics: per-member detail of a block the client found mismatched.</summary>
+        public void OnDetailRequest(RemotePlayer player, CheckDetailRequest request)
+        {
+            if (!_peers.TryGetValue(player, out Peer peer)) return;
+            ClientSpace space = peer.Space;
+            var detail = new CheckDetail { Containers = request.Containers };
+            for (int i = 0; i < StateCheck.BlockSize; i++)
+            {
+                if ((request.Mask & (1u << i)) == 0) continue;
+                int id = (int)request.Start + i;
+                var item = new CheckDetail.Item { Id = (uint)id };
+                if (request.Containers && id < space.ContainerCount)
+                {
+                    object c = space.ContainerAt(id);
+                    item.Clean = _master.IsContainerClean(c);
+                    StateHash.ContainerDetail(c, space, out item.Hashes, out item.Previews);
+                    // Self-repair: the client diverged from fully-sent state (something on the client
+                    // changed it locally). Send the host's state again; it overwrites the local change.
+                    if (item.Clean) space.WriteContainer(c);
+                }
+                else if (!request.Containers && id < space.ObjectCount)
+                {
+                    object o = space.ObjectAt(id);
+                    item.Clean = _master.IsObjectClean(o);
+                    StateHash.ObjectDetail(o, space, out item.Hashes, out item.Previews, out _);
+                    if (item.Clean) space.WriteMembers(o, AllMembers(o));
+                }
+                detail.Items.Add(item);
+            }
+            Repairs++;
+            Send(player, peer, detail);
+        }
+
+        public long Repairs { get; private set; }
+
+        private static IEnumerable<int> AllMembers(object obj)
+        {
+            ClassInfo info = ClassInfo.For(obj.GetType());
+            for (int i = 0; i < info.Members.Length; i++)
+            {
+                if (info.IsSwept(i)) yield return i;
+            }
+        }
+
+        private StateCheck BuildCheck(Peer peer, bool containers)
+        {
+            ClientSpace space = peer.Space;
+            IRefHasher refs = space;
+            int count = containers ? space.ContainerCount : space.ObjectCount;
+            ref int cursor = ref (containers ? ref peer.CheckContainerCursor : ref peer.CheckObjectCursor);
+            var check = new StateCheck { Containers = containers };
+
+            for (int b = 0; b < CheckBlocksPerKind && count > 0; b++)
+            {
+                if (cursor >= count) cursor = 0;
+                var block = new StateCheck.Block { Start = (uint)cursor, Hash = Fnv.Offset };
+                for (int i = 0; i < StateCheck.BlockSize && cursor + i < count; i++)
+                {
+                    object item = containers ? space.ContainerAt(cursor + i) : space.ObjectAt(cursor + i);
+                    bool clean = containers ? _master.IsContainerClean(item) : _master.IsObjectClean(item);
+                    if (!clean) continue;
+                    ulong h = containers ? StateHash.Container(item, refs) : StateHash.Object(item, refs);
+                    block.Hash = StateHash.Combine(block.Hash, h);
+                    block.Mask |= 1u << i;
+                }
+                cursor += StateCheck.BlockSize;
+                if (block.Mask != 0) check.Blocks.Add(block);
+            }
+            return check;
         }
 
         private readonly ServerSession _server;
@@ -96,6 +187,11 @@ namespace MbMultiplayer.Replication.State
                 _nextFlush = now + FlushInterval;
                 FlushVolatile(force: false);
                 Flush();
+                if (now >= _nextCheck)
+                {
+                    _nextCheck = now + CheckInterval;
+                    SendChecks();
+                }
             }
             // Baselines of newly referenced objects are taken in the same frame they were encoded.
             _master.SettleNewObjects();
@@ -196,10 +292,10 @@ namespace MbMultiplayer.Replication.State
             }
         }
 
-        private void Send(RemotePlayer player, Peer peer, StateBatch batch)
+        private void Send(RemotePlayer player, Peer peer, Core.Protocol.IMessage message)
         {
-            peer.BytesSent += _server.SendCounted(player, batch, Core.Transport.Delivery.ReliableOrdered);
-            peer.Batches++;
+            peer.BytesSent += _server.SendCounted(player, message, Core.Transport.Delivery.ReliableOrdered);
+            if (message is StateBatch) peer.Batches++;
         }
 
         private void LogStats()

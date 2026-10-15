@@ -109,6 +109,10 @@ namespace MbMultiplayer.Session
                 _stateReplicator?.OnPlayerLeft(p);
             };
             _server.WorldSent += p => _stateReplicator?.OnWorldSent(p);
+            _server.GameMessage += (p, m) =>
+            {
+                if (m is Core.Replication.CheckDetailRequest request) _stateReplicator?.OnDetailRequest(p, request);
+            };
 
             if (_server.Start(DefaultPort))
             {
@@ -186,6 +190,8 @@ namespace MbMultiplayer.Session
             _client.GameMessage += m =>
             {
                 if (m is Core.Replication.StateBatch batch) _stateApplier?.Apply(batch);
+                else if (m is Core.Replication.StateCheck check) _stateApplier?.Check(check);
+                else if (m is Core.Replication.CheckDetail detail) _stateApplier?.OnDetail(detail);
                 else _clientReplicator?.OnMessage(m);
             };
             ModLog.Show($"Connecting to {host}:{port}...");
@@ -354,6 +360,11 @@ namespace MbMultiplayer.Session
             // The numbering must be taken before anything local changes the world (binding below).
             Replication.WorldGraph graph = WorldSnapshot.CollectGraph("client after load");
             _stateApplier = graph != null ? new ClientStateApplier(graph) : null;
+            if (_stateApplier != null)
+            {
+                ClientSession client = _client;
+                _stateApplier.SendToHost = message => client.Send(message, Core.Transport.Delivery.ReliableOrdered);
+            }
             _bindError = null;
             if (!PlayerBinding.BindOnLoad(_client.HeroId, out string error))
             {

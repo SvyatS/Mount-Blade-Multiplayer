@@ -20,8 +20,8 @@ namespace MbMultiplayer.Session
             CampaignEvents.OnGameLoadedEvent.AddNonSerializedListener(this, _ =>
             {
                 // A joining client takes over its own hero before the map screen is built.
+                // It must not change anything else: its world is a copy of the host's.
                 CoopSession.OnWorldLoaded();
-                DisableRemotePlayerAi();
             });
         }
 
