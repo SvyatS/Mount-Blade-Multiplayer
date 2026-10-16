@@ -258,6 +258,19 @@ namespace MbMultiplayer.Replication.State
             ClassInfo info = ClassInfo.For(obj.GetType());
             if (info.IsWholeTypeExcluded) return;
 
+            string path = RosterTrace.Swap(!couple ? "coupled object" : RosterTrace.Path == "touch" ? "touch object" : "sweep object");
+            try
+            {
+                CheckObjectInner(id, obj, info, old, onChanged, onContainerChanged, couple);
+            }
+            finally
+            {
+                RosterTrace.Path = path;
+            }
+        }
+
+        private void CheckObjectInner(int id, object obj, ClassInfo info, ulong[] old, Action<object, List<int>> onChanged, Action<object> onContainerChanged, bool couple)
+        {
             _changed.Clear();
             for (int i = 0; i < old.Length; i++)
             {
@@ -301,10 +314,22 @@ namespace MbMultiplayer.Replication.State
             if (h == _containerHashes[id]) return;
 
             _containerHashes[id] = h;
-            onChanged(container);
+            string path = RosterTrace.Swap(!couple ? "coupled array" : RosterTrace.Path == "touch" ? "touch array" : "sweep array");
+            try
+            {
+                onChanged(container);
+            }
+            finally
+            {
+                RosterTrace.Path = path;
+            }
             if (couple && _containerOwner.TryGetValue(id, out int owner))
             {
-                CheckObject(owner, onObjectChanged, onChanged, couple: false);
+                // The owner comes with its current containers too: this may be an array the owner has
+                // already replaced (a grown roster's old array, with changes from before the growth),
+                // and the owner's new count belongs with its new array (D21). Those containers are
+                // checked uncoupled, so this does not recurse.
+                CheckObject(owner, onObjectChanged, onChanged, couple: true);
             }
         }
     }

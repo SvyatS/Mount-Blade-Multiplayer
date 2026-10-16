@@ -55,6 +55,7 @@ namespace MbMultiplayer.Replication.State
             if (!_peers.TryGetValue(player, out Peer peer)) return;
             ClientSpace space = peer.Space;
             var detail = new CheckDetail { Containers = request.Containers };
+            string path = RosterTrace.Swap("repair");
             for (int i = 0; i < StateCheck.BlockSize; i++)
             {
                 if ((request.Mask & (1u << i)) == 0) continue;
@@ -64,6 +65,7 @@ namespace MbMultiplayer.Replication.State
                 {
                     object c = space.ContainerAt(id);
                     item.Clean = _master.IsContainerClean(c);
+                    RosterTrace.Dump(c, _master);
                     StateHash.ContainerDetail(c, space, out item.Hashes, out item.Previews);
                     // Self-repair: the client diverged from fully-sent state (something on the client
                     // changed it locally). Send the host's state again; it overwrites the local change.
@@ -73,11 +75,13 @@ namespace MbMultiplayer.Replication.State
                 {
                     object o = space.ObjectAt(id);
                     item.Clean = _master.IsObjectClean(o);
+                    RosterTrace.Dump(o, _master);
                     StateHash.ObjectDetail(o, space, out item.Hashes, out item.Previews, out _);
                     if (item.Clean) space.WriteMembers(o, AllMembers(o));
                 }
                 detail.Items.Add(item);
             }
+            RosterTrace.Path = path;
             Repairs++;
             Send(player, peer, detail);
         }
@@ -220,16 +224,22 @@ namespace MbMultiplayer.Replication.State
         public void Touch(IEnumerable<object> objects)
         {
             if (_peers.Count == 0 || _master.ObjectCount == 0) return;
+            string path = RosterTrace.Swap("touch");
             foreach (object obj in objects) _master.CheckNow(obj, OnObjectChanged, OnContainerChanged);
+            RosterTrace.Path = path;
         }
 
         public void Tick()
         {
             if (_peers.Count == 0 || _master.ObjectCount == 0) return;
 
+            RosterTrace.Frame++;
+            RosterTrace.Path = "sweep";
             _master.Sweep(SweepBudget, OnObjectChanged, OnContainerChanged);
             double now = _clock.Elapsed.TotalSeconds;
+            RosterTrace.Path = "behavior";
             _behaviors.Tick(now, OnBehaviorChanged);
+            RosterTrace.Path = "flush";
             if (now >= _nextFlush)
             {
                 _nextFlush = now + FlushInterval;

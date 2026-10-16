@@ -104,6 +104,7 @@ namespace MbMultiplayer.Replication.State
             ClassInfo info = ClassInfo.For(obj.GetType());
             if (info.IsWholeTypeExcluded) return;
             int id = ObjectId(obj);
+            RosterTrace.OnWriteObject(obj, id);
 
             _sets.Put(StateOps.SetMembers);
             _sets.PutVarUInt((uint)id);
@@ -123,6 +124,7 @@ namespace MbMultiplayer.Replication.State
         public void WriteContainer(object container)
         {
             int id = ContainerId(container);
+            RosterTrace.OnWriteContainer(container, id);
             _sets.Put(StateOps.SetContainer);
             _sets.PutVarUInt((uint)id);
             ContainerInfo.For(container.GetType()).Write(_sets, container, this, _setsAdapter);
@@ -157,6 +159,13 @@ namespace MbMultiplayer.Replication.State
         /// host calls it every frame, so contents match the state the master's baselines are taken in.
         /// </summary>
         public void FlushPending()
+        {
+            string path = RosterTrace.Swap("new");
+            FlushPendingInner();
+            RosterTrace.Path = path;
+        }
+
+        private void FlushPendingInner()
         {
             while (_pendingObjects.Count > 0 || _pendingContainers.Count > 0)
             {

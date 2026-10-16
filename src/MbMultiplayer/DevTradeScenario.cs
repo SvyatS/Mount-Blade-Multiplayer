@@ -283,6 +283,14 @@ namespace MbMultiplayer
                     Fail("meet the caravan", $"no meeting after {t - _at:F0}s, {Math.Sqrt(_caravan.Position.DistanceSquared(Party.Position)):F1} away");
                     _step = 99;
                     break;
+                case 33 when ClientEncounters.Meeting == null && _caravanRetries < 2:
+                    // The host ended the meeting before anything was said (someone attacked the caravan):
+                    // try the nearest other caravan.
+                    _caravanRetries++;
+                    ModLog.Info($"[Dev] Trade: the meeting with {_caravan.StringId} ended early; looking for another caravan");
+                    _step = 31;
+                    _at = t;
+                    break;
                 case 33 when t >= _at + 2 && Say("caravan_buy_products"):
                     Next(t);
                     break;
@@ -388,6 +396,7 @@ namespace MbMultiplayer
         private static readonly System.Collections.Generic.List<(Hero Notable, int Index)> _hired = new System.Collections.Generic.List<(Hero, int)>();
 
         private static MobileParty _caravan;
+        private static int _caravanRetries;
         private static ItemObject _caravanItem;
         private static int _caravanItems;
         private static double _nextContinue;

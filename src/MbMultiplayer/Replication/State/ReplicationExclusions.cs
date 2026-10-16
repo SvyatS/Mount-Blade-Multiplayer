@@ -31,6 +31,11 @@ namespace MbMultiplayer.Replication.State
             // Object-manager bookkeeping, set locally by registration (the loader changes it).
             "MBObjectBase.IsRegistered",
 
+            // A saved cache: the getter recomputes it from the member roster whenever the roster's
+            // (unsaved) version changed, i.e. on each game's first read. The host's copy is stale
+            // until someone there reads it, so comparing it only reported false desyncs (D21).
+            "PartyBase._numberOfMenWithHorse",
+
             // Save-time artefact: campaign behaviors' data dumped for saving, consumed by the loader.
             "CampaignBehaviorDataStore._behaviorDict",
 
