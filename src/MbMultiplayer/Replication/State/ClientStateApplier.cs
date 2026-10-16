@@ -349,9 +349,22 @@ namespace MbMultiplayer.Replication.State
                 int index = (int)r.GetVarUInt();
                 MemberAccess member = info.Members[index];
                 object value = member.Codec.Read(r, this, adapter);
-                if (!info.Excluded[index]) member.Set(target, value);
+                if (info.Excluded[index]) continue;
+                // A party joining or leaving an army's formation: the leader's list of attached
+                // parties is a cache the loader builds; keep it in step (new objects get it from
+                // their load callbacks).
+                if (member.Name == AttachedToMember && target is TaleWorlds.CampaignSystem.Party.MobileParty party && !_createdThisBatch.Contains(target))
+                {
+                    Materializer.Reattach(party, value as TaleWorlds.CampaignSystem.Party.MobileParty);
+                }
+                else
+                {
+                    member.Set(target, value);
+                }
             }
         }
+
+        private const string AttachedToMember = "MobileParty._attachedTo";
 
         private void SetContainer(NetDataReader r, NetReaderAdapter adapter)
         {

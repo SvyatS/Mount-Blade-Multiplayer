@@ -17,9 +17,12 @@ namespace MbMultiplayer.Patches
     ///   Skip       — the method only returns early for the player: skip it (a bool method answers false);
     ///   AsPlayer   — the player check sits inside shared logic: run it with PlayerContext switched to
     ///                the remote player (e.g. clan finances: no AI subsidy or free income, and the
-    ///                player's own alleys and workshops through Hero.MainHero).
-    /// The rows come from docs/M2.1-inventory.md (sections 3–6, high priority). Only a remote player's
-    /// own hero, clan and party are affected: AI clans in a player's kingdom and AI kingdoms keep their AI.
+    ///                player's own alleys and workshops through Hero.MainHero);
+    ///   Local      — code reached from inside an AsPlayer call that must run for the local player
+    ///                (it updates the local map screen); the switch is suspended for its duration.
+    /// The rows come from docs/M2.1-inventory.md (sections 1 and 3–6, high priority). Only a remote
+    /// player's own hero, clan, party and army are affected: AI clans in a player's kingdom and AI
+    /// kingdoms keep their AI. The context is switched only on the main thread.
     ///
     /// Patching some small DefaultClanFinanceModel helpers (CalculateClanExpensesInternal,
     /// AddPlayerClanIncomeFromOwnedAlleys) crashes the game natively while loading a save (bisected
@@ -31,12 +34,13 @@ namespace MbMultiplayer.Patches
         {
             Skip,
             AsPlayer,
+            Local,
         }
 
-        /// <summary>Who the call belongs to, from the method's first two arguments.</summary>
+        /// <summary>Who the call belongs to, from the instance and the method's first two arguments.</summary>
         private sealed class Owner
         {
-            public Func<object, object, Hero> Find;
+            public Func<object, object, object, Hero> Find;
             public bool UsesSecond;
         }
 
@@ -46,6 +50,7 @@ namespace MbMultiplayer.Patches
             public Mode Mode;
             public Owner Owner;
             public long Hits;
+            public long OffMainThread;
         }
 
         private static readonly Dictionary<string, Guard> Guards = new Dictionary<string, Guard>();
@@ -55,9 +60,21 @@ namespace MbMultiplayer.Patches
 
         private const string Behaviors = "TaleWorlds.CampaignSystem.CampaignBehaviors.";
         private const string Models = "TaleWorlds.CampaignSystem.GameComponents.";
+        private const string Core = "TaleWorlds.CampaignSystem.";
 
         public static void Apply(Harmony harmony)
         {
+            // 1. Armies (M2.1b): an army led by a remote player follows the player's rules — no AI
+            // gathering, cohesion boosts or dispersal, the player's cohesion loss and influence costs,
+            // no influence charged per party joining (the player paid in the army screen).
+            Add(Core + "Army", "HourlyTick", Mode.AsPlayer, ArmyLedByPlayer());
+            Add(Core + "Army", "Gather", Mode.AsPlayer, ArmyLedByPlayer());
+            Add(Core + "Army", "OnAddPartyInternal", Mode.AsPlayer, Either(ArmyLedByPlayer(), PartyLedByPlayer(0)));
+            Add(Core + "Army", "DisperseInternal", Mode.Local, null); // refreshes "the player's" map screen
+            Add(Models + "DefaultArmyManagementCalculationModel", "CalculateDailyCohesionChange", Mode.AsPlayer, ArmyOfPlayer(0));
+            Add(Models + "DefaultArmyManagementCalculationModel", "CalculateTotalInfluenceCost", Mode.AsPlayer, ArmyOfPlayer(0));
+            Add(Models + "DefaultArmyManagementCalculationModel", "CalculatePartyInfluenceCost", Mode.AsPlayer, PartyLedByPlayer(0));
+
             // 3. Troops and prisoners: AI recruiting, upgrading, prisoner recruiting and selling.
             Add(Behaviors + "RecruitmentCampaignBehavior", "HourlyTickParty", Mode.Skip, PartyLedByPlayer(0));
             Add(Behaviors + "RecruitmentCampaignBehavior", "OnBeforeSettlementEntered", Mode.Skip, PartyLedByPlayer(0));
@@ -108,12 +125,12 @@ namespace MbMultiplayer.Patches
                     Guard guard = pair.Value;
                     MethodInfo target = Targets[pair.Key];
                     // Arguments are taken by position (__0, __1), not as __args.
-                    string prefix = target.ReturnType == typeof(bool) ? nameof(PrefixBool)
-                        : guard.Owner.UsesSecond ? nameof(PrefixTwoArgs)
+                    string prefix = target.ReturnType == typeof(bool) && guard.Mode == Mode.Skip ? nameof(PrefixBool)
+                        : guard.Owner != null && guard.Owner.UsesSecond ? nameof(PrefixTwoArgs)
                         : nameof(PrefixOneArg);
                     harmony.Patch(target,
                                   prefix: new HarmonyMethod(AccessTools.Method(typeof(SinglePlayerGuards), prefix)),
-                                  finalizer: guard.Mode == Mode.AsPlayer ? new HarmonyMethod(AccessTools.Method(typeof(SinglePlayerGuards), nameof(Finalizer))) : null);
+                                  finalizer: guard.Mode != Mode.Skip ? new HarmonyMethod(AccessTools.Method(typeof(SinglePlayerGuards), nameof(Finalizer))) : null);
                     patched++;
                 }
                 catch (Exception ex)
@@ -142,27 +159,44 @@ namespace MbMultiplayer.Patches
             CoopSession.Role == CoopRole.Host && Guards.TryGetValue(Key(original), out Guard guard) ? guard : null;
 
         /// <summary>Returns false to skip the original.</summary>
-        private static bool Run(Guard guard, object first, object second, out PlayerContext.Scope state)
+        private static bool Run(Guard guard, object instance, object first, object second, out PlayerContext.Scope state)
         {
             state = null;
-            Hero player = guard?.Owner.Find(first, second);
+            if (guard == null) return true;
+            if (guard.Mode == Mode.Local)
+            {
+                if (!PlayerContext.IsSwitched || !PlayerContext.OnMainThread) return true;
+                guard.Hits++;
+                state = PlayerContext.Suspend();
+                return true;
+            }
+            Hero player = guard.Owner.Find(instance, first, second);
             if (player == null) return true;
+            if (guard.Mode == Mode.Skip)
+            {
+                guard.Hits++;
+                return false;
+            }
+            if (!PlayerContext.OnMainThread)
+            {
+                guard.OffMainThread++;
+                return true;
+            }
             guard.Hits++;
-            if (guard.Mode == Mode.Skip) return false;
             state = PlayerContext.Enter(player);
             return true;
         }
 
-        private static bool PrefixOneArg(MethodBase __originalMethod, object __0, out PlayerContext.Scope __state) =>
-            Run(Find(__originalMethod), __0, null, out __state);
+        private static bool PrefixOneArg(MethodBase __originalMethod, object __instance, object __0, out PlayerContext.Scope __state) =>
+            Run(Find(__originalMethod), __instance, __0, null, out __state);
 
-        private static bool PrefixTwoArgs(MethodBase __originalMethod, object __0, object __1, out PlayerContext.Scope __state) =>
-            Run(Find(__originalMethod), __0, __1, out __state);
+        private static bool PrefixTwoArgs(MethodBase __originalMethod, object __instance, object __0, object __1, out PlayerContext.Scope __state) =>
+            Run(Find(__originalMethod), __instance, __0, __1, out __state);
 
-        private static bool PrefixBool(MethodBase __originalMethod, object __0, ref bool __result)
+        private static bool PrefixBool(MethodBase __originalMethod, object __instance, object __0, ref bool __result)
         {
             Guard guard = Find(__originalMethod);
-            if (guard?.Owner.Find(__0, null) == null) return true;
+            if (guard?.Owner.Find(__instance, __0, null) == null) return true;
             guard.Hits++;
             __result = false; // what the game answers for its own player
             return false;
@@ -172,12 +206,25 @@ namespace MbMultiplayer.Patches
 
         /// <summary>Diagnostics: how often each guard acted, e.g. "UpgradeReadyTroops=12".</summary>
         public static string Describe() =>
-            string.Join(", ", Guards.Values.Where(g => g.Hits > 0).Select(g => $"{g.Name}={g.Hits}"));
+            string.Join(", ", Guards.Values.Where(g => g.Hits > 0 || g.OffMainThread > 0)
+                .Select(g => $"{g.Name}={g.Hits}" + (g.OffMainThread > 0 ? $" (+{g.OffMainThread} off the main thread, as AI)" : "")));
 
         // ------------------------------------------------------------ whose is it?
 
         private static Owner Arg(int i, Func<object, Hero> find) =>
-            new Owner { Find = (a, b) => find(i == 0 ? a : b), UsesSecond = i > 0 };
+            new Owner { Find = (self, a, b) => find(i == 0 ? a : b), UsesSecond = i > 0 };
+
+        /// <summary>An Army instance method: the army's leader party belongs to a remote player.</summary>
+        private static Owner ArmyLedByPlayer() =>
+            new Owner { Find = (self, a, b) => LeaderOf(self as Army) };
+
+        private static Owner ArmyOfPlayer(int i) => Arg(i, o => LeaderOf(o as Army));
+
+        private static Hero LeaderOf(Army army)
+        {
+            MobileParty leader = army?.LeaderParty;
+            return RemotePlayers.IsRemoteParty(leader) ? leader.LeaderHero : null;
+        }
 
         private static Owner PartyLedByPlayer(int i) => Arg(i, o =>
         {
@@ -196,6 +243,6 @@ namespace MbMultiplayer.Patches
         private static Owner FiefOfPlayer(int i) => Arg(i, o => RemotePlayers.PlayerOfClan((o as Settlement)?.OwnerClan));
 
         private static Owner Either(Owner a, Owner b) =>
-            new Owner { Find = (x, y) => a.Find(x, y) ?? b.Find(x, y), UsesSecond = a.UsesSecond || b.UsesSecond };
+            new Owner { Find = (self, x, y) => a.Find(self, x, y) ?? b.Find(self, x, y), UsesSecond = a.UsesSecond || b.UsesSecond };
     }
 }

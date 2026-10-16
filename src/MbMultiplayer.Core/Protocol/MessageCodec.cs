@@ -37,6 +37,7 @@ namespace MbMultiplayer.Core.Protocol
             [MessageType.CommandResult] = () => new Commands.CommandResult(),
             [MessageType.PartyMeeting] = () => new Commands.PartyMeeting(),
             [MessageType.RecruitCommand] = () => new Commands.RecruitCommand(),
+            [MessageType.ArmyCommand] = () => new Commands.ArmyCommand(),
         };
 
         public static void Register(MessageType type, Func<IMessage> factory)

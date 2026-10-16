@@ -52,6 +52,15 @@ namespace MbMultiplayer.Commands
             reply(result);
         }
 
+        public static void OnArmy(RemotePlayer player, ArmyCommand command, Action<CommandResult> reply)
+        {
+            var touched = new List<object>();
+            CommandResult result = Armies.HostArmy.Apply(player, command, touched);
+            ModLog.Info($"[Commands] {player.Name}: army {command} -> {result}");
+            if (result.Applied) CoopSession.Touch(touched);
+            reply(result);
+        }
+
         public static void OnInventory(RemotePlayer player, InventoryCommand command, Action<CommandResult> reply)
         {
             var touched = new List<object>();

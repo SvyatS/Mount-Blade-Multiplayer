@@ -120,6 +120,31 @@ namespace MbMultiplayer.Core.Tests
         }
 
         [Fact]
+        public void Army_command_round_trips()
+        {
+            var sent = new ArmyCommand { Sequence = 9, Disband = true, CohesionBoosts = 2, ShownCost = 143 };
+            sent.CallPartyIds.Add("lord_4_1_party_1");
+            sent.CallPartyIds.Add("lord_4_5_party_1");
+            sent.ReleasePartyIds.Add("lord_4_7_party_1");
+            var got = (ArmyCommand)MessageCodec.Decode(new NetDataReader(MessageCodec.Encode(sent)));
+            Assert.Equal(9u, got.Sequence);
+            Assert.Equal(new[] { "lord_4_1_party_1", "lord_4_5_party_1" }, got.CallPartyIds);
+            Assert.Equal(new[] { "lord_4_7_party_1" }, got.ReleasePartyIds);
+            Assert.True(got.Disband);
+            Assert.Equal(2, got.CohesionBoosts);
+            Assert.Equal(143, got.ShownCost);
+        }
+
+        [Fact]
+        public void Army_command_rejects_too_many_parties()
+        {
+            NetDataWriter w = MessageCodec.Encode(new ArmyCommand { Sequence = 1 });
+            w.Data[3] = 0xFF; // type (2 bytes), sequence (1 byte), call count varint: 0xFF 0xFF... is > MaxParties
+            w.Data[4] = 0x7F;
+            Assert.Throws<ProtocolException>(() => MessageCodec.Decode(new NetDataReader(w)));
+        }
+
+        [Fact]
         public void Party_meeting_round_trips_and_rejects_unknown_kinds()
         {
             var sent = new PartyMeeting { Kind = MeetingKind.Begin, TargetId = "caravan_template_vlandia_1" };

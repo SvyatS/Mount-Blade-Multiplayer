@@ -13,7 +13,7 @@ namespace MbMultiplayer
         protected override void OnSubModuleLoad()
         {
             base.OnSubModuleLoad();
-            ModLog.Info($"MbMultiplayer {LocalPlayer.ModVersion} loaded. Log file: {ModLog.FilePath}");
+            ModLog.Info($"MbMultiplayer {LocalPlayer.ModVersion} loaded on thread {System.Threading.Thread.CurrentThread.ManagedThreadId}. Log file: {ModLog.FilePath}");
             Diagnostics.Watchdog.Start();
             try
             {
@@ -56,6 +56,7 @@ namespace MbMultiplayer
         {
             base.OnApplicationTick(dt);
             Diagnostics.Watchdog.Beat();
+            PlayerContext.CaptureMainThread();
             Diagnostics.Watchdog.Step = "game frame (outside the mod)";
             _runSeconds += dt;
             if (QuitAfterSeconds > 0 && !_quitRequested && _runSeconds >= QuitAfterSeconds)

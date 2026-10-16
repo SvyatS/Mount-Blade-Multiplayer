@@ -29,6 +29,7 @@ namespace MbMultiplayer.Core.Protocol
         CommandResult = 33,
         PartyMeeting = 34,
         RecruitCommand = 35,
+        ArmyCommand = 36,
     }
 
     public interface IMessage

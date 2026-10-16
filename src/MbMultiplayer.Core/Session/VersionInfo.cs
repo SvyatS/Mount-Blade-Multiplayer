@@ -7,7 +7,7 @@ namespace MbMultiplayer.Core.Session
     public sealed class VersionInfo
     {
         /// <summary>Bump on any incompatible wire-format change.</summary>
-        public const int CurrentProtocol = 6;
+        public const int CurrentProtocol = 7;
 
         public int ProtocolVersion = CurrentProtocol;
         public string ModVersion = "";

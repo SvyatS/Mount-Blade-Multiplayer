@@ -6,6 +6,7 @@ using System.Runtime.Serialization;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Roster;
+using TaleWorlds.Library;
 using TaleWorlds.ObjectSystem;
 using TaleWorlds.SaveSystem.Definition;
 
@@ -65,6 +66,36 @@ namespace MbMultiplayer.Replication.State
 
         /// <summary>MBMP_NO_PARTY_VISUALS=1: diagnostics switch to rule party visuals in or out of a crash.</summary>
         private static readonly bool NoVisuals = Environment.GetEnvironmentVariable("MBMP_NO_PARTY_VISUALS") == "1";
+
+        private static readonly FieldInfo AttachedToField = typeof(MobileParty).GetField("_attachedTo", Any);
+        private static readonly FieldInfo AttachedPartiesField = typeof(MobileParty).GetField("_attachedParties", Any);
+
+        /// <summary>
+        /// Sets a party's MobileParty._attachedTo (the army leader it travels with) and keeps the
+        /// leaders' non-saved lists of attached parties (MobileParty.AttachedParties) in step, as the
+        /// loader does (MobileParty.OnBeforeLoad). The AttachedTo setter is not used: it also moves
+        /// the party, joins it to the leader's battle and siege, and raises campaign events — all of
+        /// which arrive from the host on their own.
+        /// </summary>
+        public static void Reattach(MobileParty party, MobileParty leader)
+        {
+            var old = (MobileParty)AttachedToField.GetValue(party);
+            if (old == leader) return;
+            Try(() =>
+            {
+                if (old != null) (AttachedPartiesField.GetValue(old) as MBList<MobileParty>)?.Remove(party);
+                AttachedToField.SetValue(party, leader);
+                if (leader != null)
+                {
+                    var list = AttachedPartiesField.GetValue(leader) as MBList<MobileParty>;
+                    if (list == null) AttachedPartiesField.SetValue(leader, list = new MBList<MobileParty>());
+                    if (!list.Contains(party)) list.Add(party);
+                    leader.Party.SetVisualAsDirty();
+                }
+                old?.Party.SetVisualAsDirty();
+                party.Party.SetVisualAsDirty();
+            }, party, "attach");
+        }
 
         /// <summary>Parties that left Campaign.MobileParties on the host lose their map presence here.</summary>
         public static void RemoveDestroyed(IEnumerable<MobileParty> removed)

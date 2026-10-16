@@ -132,6 +132,9 @@ namespace MbMultiplayer.Session
                     case Core.Commands.RecruitCommand recruit:
                         Commands.HostCommands.OnRecruit(p, recruit, reply => _server?.Send(p, reply));
                         break;
+                    case Core.Commands.ArmyCommand army:
+                        Commands.HostCommands.OnArmy(p, army, reply => _server?.Send(p, reply));
+                        break;
                 }
             };
 
@@ -231,6 +234,7 @@ namespace MbMultiplayer.Session
                 else if (m is Core.Commands.CommandResult result)
                 {
                     if (result.For == MessageType.RecruitCommand) Trade.ClientRecruitment.OnResult(result);
+                    else if (result.For == MessageType.ArmyCommand) Armies.ClientArmy.OnResult(result);
                     else Trade.ClientInventory.OnResult(result);
                 }
                 else if (m is Core.Commands.PartyMeeting meeting) ClientEncounters.OnMeeting(meeting);
@@ -408,6 +412,7 @@ namespace MbMultiplayer.Session
                 ClientEncounters.Attach(command => client.Send(command, Delivery.ReliableOrdered));
                 Trade.ClientInventory.Attach(command => client.Send(command, Delivery.ReliableOrdered));
                 Trade.ClientRecruitment.Attach(command => client.Send(command, Delivery.ReliableOrdered));
+                Armies.ClientArmy.Attach(command => client.Send(command, Delivery.ReliableOrdered));
                 ModLog.Show($"You are {Hero.MainHero.Name} of clan {Clan.PlayerClan.Name} (slot {_client.Slot}).");
             }
 
@@ -419,6 +424,7 @@ namespace MbMultiplayer.Session
                 _stateApplier?.Tick();
                 Commands.ClientCommands.Tick();
                 ClientEncounters.Tick();
+                Armies.ClientArmy.Tick();
             }
         }
 
@@ -467,6 +473,7 @@ namespace MbMultiplayer.Session
             ClientEncounters.Attach(null);
             Trade.ClientInventory.Attach(null);
             Trade.ClientRecruitment.Attach(null);
+            Armies.ClientArmy.Attach(null);
             _heldState.Clear();
             if (Campaign.Current != null)
             {

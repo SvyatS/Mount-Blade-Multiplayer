@@ -195,6 +195,7 @@ namespace MbMultiplayer
             ForceHostTime();
             TickClientMove();
             DevTradeScenario.Tick();
+            DevArmyScenario.Tick();
             if (_inGameActionsDone || TaleWorlds.CampaignSystem.Campaign.Current == null) return;
             try
             {

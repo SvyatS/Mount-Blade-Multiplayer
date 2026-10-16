@@ -71,6 +71,12 @@ namespace MbMultiplayer.Session
         public static Hero FindHeroById(string heroId) =>
             Campaign.Current.CampaignObjectManager.Find<Hero>(heroId);
 
+        /// <summary>
+        /// Whether a player (the host or any client) plays this hero. On a client the registry is the
+        /// one loaded with the world: players who joined later are missing until behavior state syncs.
+        /// </summary>
+        public bool IsPlayerHero(Hero hero) => hero != null && _heroByPlayer.ContainsValue(hero.StringId);
+
         /// <summary>Heroes of remote players (everyone registered except whoever is the local main hero).</summary>
         public IEnumerable<Hero> RemotePlayerHeroes() =>
             _heroByPlayer.Values.Select(FindHeroById).Where(h => h != null && h != Hero.MainHero);

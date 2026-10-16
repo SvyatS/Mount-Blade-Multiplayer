@@ -15,6 +15,12 @@ namespace MbMultiplayer.Patches
     ///
     /// So the host remembers each tick's dt and, at the start of the next frame, runs PartiesThink
     /// itself for a tick that had time but no thinking.
+    ///
+    /// The same zeroed dt also skips the hourly AI decisions (CampaignPeriodicEventManager.
+    /// TickPartialHourlyAi → AiPartyThinkBehavior.PartyHourlyAiTick: what a party wants to do next).
+    /// Found in the M2.1b tests: lords called into a remote player's army never set out — no party in
+    /// the world chose a new objective while the host sat in a menu. The host runs those too, first,
+    /// as Campaign.Tick would (CampaignTime.DeltaTime still holds the skipped tick's time).
     /// </summary>
     [HarmonyPatch(typeof(Campaign))]
     internal static class HostAiTickPatches
@@ -22,12 +28,19 @@ namespace MbMultiplayer.Patches
         private static readonly AccessTools.FieldRef<Campaign, float> Dt = AccessTools.FieldRefAccess<Campaign, float>("_dt");
         private static readonly Action<Campaign, float> PartiesThink =
             AccessTools.MethodDelegate<Action<Campaign, float>>(AccessTools.Method(typeof(Campaign), "PartiesThink"));
+        private static readonly AccessTools.FieldRef<Campaign, CampaignPeriodicEventManager> PeriodicEvents =
+            AccessTools.FieldRefAccess<Campaign, CampaignPeriodicEventManager>("_campaignPeriodicEventManager");
+        private static readonly Action<CampaignPeriodicEventManager> TickPartialHourlyAi =
+            AccessTools.MethodDelegate<Action<CampaignPeriodicEventManager>>(AccessTools.Method(typeof(CampaignPeriodicEventManager), "TickPartialHourlyAi"));
 
-        private static int _tick = -1, _thoughtTick = -1;
+        private static int _tick = -1, _thoughtTick = -1, _decidedTick = -1;
         private static float _tickDt;
 
         /// <summary>Ticks the mod had to think for (diagnostics).</summary>
         public static long ExtraThinks { get; private set; }
+
+        /// <summary>Ticks the mod ran the hourly AI decisions for (diagnostics).</summary>
+        public static long ExtraDecisions { get; private set; }
 
         [HarmonyPrefix]
         [HarmonyPatch("Tick")]
@@ -41,6 +54,10 @@ namespace MbMultiplayer.Patches
         [HarmonyPatch("PartiesThink")]
         private static void Thinking(Campaign __instance) => _thoughtTick = __instance.CurrentTickCount;
 
+        [HarmonyPrefix]
+        [HarmonyPatch(typeof(CampaignPeriodicEventManager), "TickPartialHourlyAi")]
+        private static void Deciding() => _decidedTick = Campaign.Current?.CurrentTickCount ?? -1;
+
         /// <summary>Called at the start of every frame on the host, after the previous frame's ticks.</summary>
         public static void EnsureThought()
         {
@@ -50,6 +67,11 @@ namespace MbMultiplayer.Patches
 
             campaign.WaitAsyncTasks(); // the map screen's AI task must not run concurrently
             if (_thoughtTick == _tick) return;
+            if (_decidedTick != _tick)
+            {
+                TickPartialHourlyAi(PeriodicEvents(campaign));
+                ExtraDecisions++;
+            }
             PartiesThink(campaign, _tickDt);
             ExtraThinks++;
         }

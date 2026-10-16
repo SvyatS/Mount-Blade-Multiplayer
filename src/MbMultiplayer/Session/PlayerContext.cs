@@ -31,6 +31,28 @@ namespace MbMultiplayer.Session
 
         public static bool IsSwitched => Current != null;
 
+        private static int _mainThreadId = -1;
+
+        /// <summary>
+        /// Called every application tick (the thread the campaign ticks on). Not at module load: the
+        /// game loads modules on another thread (seen 2026-10-16, every switch was refused).
+        /// </summary>
+        public static void CaptureMainThread()
+        {
+            if (_mainThreadId >= 0) return;
+            _mainThreadId = System.Threading.Thread.CurrentThread.ManagedThreadId;
+            ModLog.Info($"[Context] Main thread: {_mainThreadId}");
+        }
+
+        /// <summary>
+        /// "The player" is process-wide state: switching it from a worker thread (the map screen's
+        /// asynchronous AI task) would change it under the main thread's feet.
+        /// </summary>
+        public static bool OnMainThread => System.Threading.Thread.CurrentThread.ManagedThreadId == _mainThreadId;
+
+        /// <summary>What the local player was before the outermost switch (for <see cref="Suspend"/>).</summary>
+        private static Scope _local;
+
         public sealed class Scope
         {
             internal Hero Hero;
@@ -51,12 +73,36 @@ namespace MbMultiplayer.Session
                 Clan = Clan.PlayerClan,
                 Party = campaign.MainParty,
             };
+            if (Current == null) _local = scope;
             Game.Current.PlayerTroop = player.CharacterObject;
             SetPlayerClan(campaign, player.Clan);
             // A player without a party of their own keeps the host's main party: game code assumes there is one.
             MobileParty party = player.PartyBelongedTo;
             if (party != null && party.LeaderHero == player) SetMainParty(campaign, party);
             Current = player;
+            return scope;
+        }
+
+        /// <summary>
+        /// Inside a switch: makes the local player "the player" again for code that must not run as
+        /// the remote player (e.g. game logic that updates the local map screen); returns what to
+        /// restore with <see cref="Exit"/>, or null if nothing is switched.
+        /// </summary>
+        public static Scope Suspend()
+        {
+            if (Current == null || _local == null) return null;
+            Campaign campaign = Campaign.Current;
+            var scope = new Scope
+            {
+                Hero = Current,
+                Troop = Game.Current.PlayerTroop,
+                Clan = Clan.PlayerClan,
+                Party = campaign.MainParty,
+            };
+            Game.Current.PlayerTroop = _local.Troop;
+            SetPlayerClan(campaign, _local.Clan);
+            SetMainParty(campaign, _local.Party);
+            Current = null;
             return scope;
         }
 

@@ -27,13 +27,20 @@ namespace MbMultiplayer.Diagnostics
         public static void Start()
         {
             if (_watcher != null) return;
-            _mainThread = Thread.CurrentThread;
-            Beat();
+            Interlocked.Exchange(ref _lastBeatTicks, Stopwatch.GetTimestamp());
             _watcher = new Thread(Watch) { IsBackground = true, Name = "MbMP watchdog" };
             _watcher.Start();
         }
 
-        public static void Beat() => Interlocked.Exchange(ref _lastBeatTicks, Stopwatch.GetTimestamp());
+        /// <summary>
+        /// Called every application tick. The watched thread is the one beating: the game loads
+        /// modules (where <see cref="Start"/> runs) on another thread.
+        /// </summary>
+        public static void Beat()
+        {
+            if (_mainThread != Thread.CurrentThread) _mainThread = Thread.CurrentThread;
+            Interlocked.Exchange(ref _lastBeatTicks, Stopwatch.GetTimestamp());
+        }
 
         private static void Watch()
         {

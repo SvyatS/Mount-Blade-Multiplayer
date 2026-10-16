@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Party;
 
@@ -61,12 +62,24 @@ namespace MbMultiplayer.Session
         {
             _nextLog = Clock.Elapsed.TotalSeconds + 30.0;
             if (Remote.Count == 0) return;
-            ModLog.Info($"[Players] host time mode {Campaign.Current.TimeControlMode}, AI ticks run by the mod {Patches.HostAiTickPatches.ExtraThinks}; guards: {Patches.SinglePlayerGuards.Describe()}");
+            ModLog.Info($"[Players] host time mode {Campaign.Current.TimeControlMode}, AI ticks run by the mod {Patches.HostAiTickPatches.ExtraThinks} (decisions {Patches.HostAiTickPatches.ExtraDecisions}); guards: {Patches.SinglePlayerGuards.Describe()}");
             foreach (MobileParty p in Remote)
             {
                 ModLog.Info($"[Players] {p.StringId}: at {p.Position.X:F2},{p.Position.Y:F2}, {p.DefaultBehavior}/{p.ShortTermBehavior}, " +
                             $"navigation {p.PartyMoveMode}, ai {(p.Ai.IsDisabled ? "off" : "on")}{(p.Ai.DoNotMakeNewDecisions ? " no-decisions" : "")}, " +
                             $"settlement {p.CurrentSettlement?.StringId ?? "-"}, event {(p.MapEvent != null ? "yes" : "-")}");
+                if (p.Army == null) continue;
+                // Diagnostics (M2.1b): what the members of a player's army are doing.
+                ModLog.Info($"[Players] {p.StringId}: army {p.Army.Name} led by {p.Army.LeaderParty?.StringId}, cohesion {p.Army.Cohesion:F1}, " +
+                            $"attached [{string.Join(", ", p.Army.LeaderParty?.AttachedParties.Select(a => a.StringId) ?? Enumerable.Empty<string>())}]");
+                foreach (MobileParty m in p.Army.Parties)
+                {
+                    if (m == p.Army.LeaderParty) continue;
+                    ModLog.Info($"[Players]   member {m.StringId}: {m.DefaultBehavior}/{m.ShortTermBehavior} -> {m.TargetParty?.StringId ?? m.TargetSettlement?.StringId ?? "-"}, " +
+                                $"short-term target {m.ShortTermTargetParty?.StringId ?? "-"}, in {m.CurrentSettlement?.StringId ?? "-"}, " +
+                                $"{System.Math.Sqrt(m.Position.DistanceSquared(p.Army.LeaderParty.Position)):F2} from the leader, attached to {m.AttachedTo?.StringId ?? "-"}, " +
+                                $"ai {(m.Ai.IsDisabled ? "off" : "on")}{(m.Ai.DoNotMakeNewDecisions ? " no-decisions" : "")}, event {(m.MapEvent != null ? "yes" : "-")}");
+                }
             }
         }
 
