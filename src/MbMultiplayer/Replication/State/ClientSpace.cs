@@ -59,6 +59,9 @@ namespace MbMultiplayer.Replication.State
             _setsAdapter = new NetWriterAdapter(_sets);
         }
 
+        /// <summary>Bytes written for the batch being built (statistics).</summary>
+        public int PendingLength => _creates.Length + _sets.Length;
+
         public bool Knows(object obj) => _objectIds.ContainsKey(obj);
 
         public bool KnowsContainer(object container) => _containerIds.ContainsKey(container);
@@ -123,6 +126,30 @@ namespace MbMultiplayer.Replication.State
             _sets.Put(StateOps.SetContainer);
             _sets.PutVarUInt((uint)id);
             ContainerInfo.For(container.GetType()).Write(_sets, container, this, _setsAdapter);
+        }
+
+        public const byte BehaviorRepairFlag = 1;
+
+        private readonly List<object> _knownRecordContainers = new List<object>();
+
+        /// <summary>
+        /// Writes campaign behavior records (BehaviorRecords). A container record travels with its
+        /// contents: a new one through its creation, a known one written again (its contents changed).
+        /// </summary>
+        public void WriteBehavior(string behaviorId, IReadOnlyCollection<KeyValuePair<string, object>> records, bool repair)
+        {
+            _knownRecordContainers.Clear();
+            _sets.Put(StateOps.SetBehavior);
+            _sets.Put(behaviorId);
+            _sets.Put(repair ? BehaviorRepairFlag : (byte)0);
+            _sets.PutVarUInt((uint)records.Count);
+            foreach (KeyValuePair<string, object> record in records)
+            {
+                if (RecordCodec.IsContainer(record.Value) && KnowsContainer(record.Value)) _knownRecordContainers.Add(record.Value);
+                _sets.Put(record.Key);
+                RecordCodec.Write(_sets, record.Value, this, _setsAdapter);
+            }
+            foreach (object container in _knownRecordContainers) WriteContainer(container);
         }
 
         /// <summary>

@@ -246,5 +246,27 @@ namespace MbMultiplayer.Core.Tests
             Assert.NotEqual(Digest.HashIds(new uint[] { 1, 2, 3 }), Digest.HashIds(new uint[] { 1, 2 }));
             Assert.NotEqual(Digest.HashIds(new uint[] { 1, 1 }), Digest.HashIds(new uint[0]));
         }
+
+        [Fact]
+        public void Behavior_check_and_repair_request_round_trip()
+        {
+            var check = new BehaviorCheck();
+            check.Entries.Add(new BehaviorCheck.Entry { BehaviorId = "RecruitmentCampaignBehavior", Hash = 0xFEDCBA9876543210UL });
+            check.Entries.Add(new BehaviorCheck.Entry { BehaviorId = "CoopPlayersBehavior", Hash = 7 });
+            var got = (BehaviorCheck)MessageCodec.Decode(new NetDataReader(MessageCodec.Encode(check)));
+            Assert.Equal(check.Entries, got.Entries);
+
+            var repair = (BehaviorRepairRequest)MessageCodec.Decode(new NetDataReader(MessageCodec.Encode(new BehaviorRepairRequest { BehaviorId = "AgingCampaignBehavior" })));
+            Assert.Equal("AgingCampaignBehavior", repair.BehaviorId);
+        }
+
+        [Fact]
+        public void Behavior_check_rejects_too_many_entries()
+        {
+            var w = new NetDataWriter();
+            w.Put((ushort)MessageType.BehaviorCheck);
+            w.PutVarUInt(BehaviorCheck.MaxEntries + 1);
+            Assert.Throws<ProtocolException>(() => MessageCodec.Decode(new NetDataReader(w)));
+        }
     }
 }

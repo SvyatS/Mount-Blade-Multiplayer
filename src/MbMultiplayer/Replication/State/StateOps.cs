@@ -11,6 +11,7 @@ namespace MbMultiplayer.Replication.State
         public const byte CreateContainer = 2;  // varuint id, SaveId, varuint arrayLength
         public const byte SetMembers = 3;       // varuint id, varuint count, (varuint memberIndex, value)*
         public const byte SetContainer = 4;     // varuint id, contents
+        public const byte SetBehavior = 5;      // string behavior id, byte flags, varuint count, (string key, record)*
     }
 
     /// <summary>Identity comparison: game types may override Equals.</summary>

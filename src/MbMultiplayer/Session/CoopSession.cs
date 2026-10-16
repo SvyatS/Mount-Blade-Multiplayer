@@ -43,6 +43,9 @@ namespace MbMultiplayer.Session
 
         /// <summary>For diagnostics (digest log).</summary>
         public static string ClientStateStats => _stateApplier?.Stats ?? "no state channel";
+
+        /// <summary>Client: the state channel, for test scenarios (null before entering the game).</summary>
+        internal static ClientStateApplier ClientStateChannel => _stateApplier;
         private static ITransport _transport;
 
         private static bool _hostStartPending;
@@ -116,6 +119,9 @@ namespace MbMultiplayer.Session
                 {
                     case Core.Replication.CheckDetailRequest request:
                         _stateReplicator?.OnDetailRequest(p, request);
+                        break;
+                    case Core.Replication.BehaviorRepairRequest repair:
+                        _stateReplicator?.OnBehaviorRepairRequest(p, repair);
                         break;
                     case Core.Commands.MoveParty move:
                         Commands.HostCommands.OnMove(p, move);
@@ -224,7 +230,7 @@ namespace MbMultiplayer.Session
             _clientReplicator = new ClientReplicator();
             _client.GameMessage += m =>
             {
-                if (m is Core.Replication.StateBatch || m is Core.Replication.StateCheck || m is Core.Replication.CheckDetail)
+                if (m is Core.Replication.StateBatch || m is Core.Replication.StateCheck || m is Core.Replication.CheckDetail || m is Core.Replication.BehaviorCheck)
                 {
                     // An open inventory screen works on the local world (Trade.ClientInventory): hold the
                     // host's state back until it is closed, keeping the order.
@@ -251,6 +257,7 @@ namespace MbMultiplayer.Session
             if (m is Core.Replication.StateBatch batch) _stateApplier?.Apply(batch);
             else if (m is Core.Replication.StateCheck check) _stateApplier?.Check(check);
             else if (m is Core.Replication.CheckDetail detail) _stateApplier?.OnDetail(detail);
+            else if (m is Core.Replication.BehaviorCheck behaviors) _stateApplier?.Check(behaviors);
         }
 
         private static void ReleaseHeldState()

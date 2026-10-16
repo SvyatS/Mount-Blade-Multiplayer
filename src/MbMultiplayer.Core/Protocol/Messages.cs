@@ -21,6 +21,8 @@ namespace MbMultiplayer.Core.Protocol
         StateCheck = 24,
         CheckDetailRequest = 25,
         CheckDetail = 26,
+        BehaviorCheck = 27,
+        BehaviorRepairRequest = 28,
 
         // Player commands (M2.3)
         MoveParty = 30,

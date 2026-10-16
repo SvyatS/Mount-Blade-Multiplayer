@@ -93,6 +93,76 @@ namespace MbMultiplayer.Replication.State
             "PlayerCaptivity",   // the host hero's captivity state
         };
 
+        /// <summary>
+        /// Campaign behaviors whose SyncData state is not replicated (BehaviorRecords): it belongs to
+        /// "the player" of each game (UI, tutorial, statistics, offers and conversations with the
+        /// player, the player's encounter, mission and formation settings), or it is host-only AI
+        /// working state that changes all the time, or saving it has side effects.
+        /// </summary>
+        private static readonly HashSet<string> LocalBehaviors = new HashSet<string>
+        {
+            // the player's UI, tutorial, achievements, statistics
+            "ViewDataTrackerCampaignBehavior", "StoryModeTutorialBoxCampaignBehavior", "TutorialPhaseCampaignBehavior",
+            "AchievementsCampaignBehavior", "StatisticsCampaignBehavior", "DefaultNotificationsCampaignBehavior",
+            // the player's encounters, captivity, missions, battles
+            "EncounterGameMenuBehavior", "PlayerCaptivityCampaignBehavior", "SiegeAftermathCampaignBehavior",
+            "PlayerArmyWaitBehavior", "HideoutCampaignBehavior", "ParleyCampaignBehavior", "PrisonBreakCampaignBehavior",
+            "CheckpointCampaignBehavior", "OrderOfBattleCampaignBehavior", "ClanMemberRolesCampaignBehavior",
+            // offers made to the player
+            "MarriageOfferCampaignBehavior", "PeaceOfferCampaignBehavior", "RansomOfferCampaignBehavior",
+            "VassalAndMercenaryOfferCampaignBehavior",
+            // the player's conversations and what the player knows
+            "TavernEmployeesCampaignBehavior", "BoardGameCampaignBehavior", "ArenaMasterCampaignBehavior",
+            "LordConversationsCampaignBehavior", "LordDefectionCampaignBehavior", "RomanceCampaignBehavior",
+            "PrisonerRecruitCampaignBehavior", "BanditInteractionsCampaignBehavior", "RetirementCampaignBehavior",
+            "CompanionGrievanceBehavior", "PlayerTrackCompanionBehavior", "PlayerTownVisitCampaignBehavior",
+            "TradeRumorsCampaignBehavior", "TradeSkillCampaignBehavior", "PerkResetCampaignBehavior",
+            // the main hero's own body, the player's alleys
+            "DynamicBodyCampaignBehavior", "AlleyCampaignBehavior",
+            // host-only working state (map tracks are not shown on clients yet; weather cursor; healing remainders)
+            "MapTracksCampaignBehavior", "MapWeatherCampaignBehavior", "PartyHealCampaignBehavior",
+            // SyncData has side effects (integrity dump)
+            "DumpIntegrityCampaignBehavior",
+        };
+
+        /// <summary>
+        /// Single SyncData keys of replicated behaviors that belong to "the player" ("Behavior.key";
+        /// a trailing * matches a prefix). Each game keeps its own value.
+        /// </summary>
+        private static readonly string[] LocalBehaviorKeys =
+        {
+            "WorkshopsCampaignBehavior._warehouseRosterPerSettlement", // the player's stash
+            "CaravansCampaignBehavior._tradeRumorTakenCaravans", "CaravansCampaignBehavior._lootedCaravans",
+            "CaravansCampaignBehavior._interactedCaravans",
+            "VillagerCampaignBehavior._collectFoodWaitHoursProgress", "VillagerCampaignBehavior._collectVolunteerWaitHoursProgress",
+            "VillagerCampaignBehavior._lootedVillagers", "VillagerCampaignBehavior._interactedVillagers",
+            "PatrolPartiesCampaignBehavior._interactedPatrolParties",
+            "VillageHostileActionCampaignBehavior._raiderPartyMapFaction", "VillageHostileActionCampaignBehavior._raidedVillage",
+            // Remote players' Trade skill histories live on the host (D16); each client keeps its own.
+            "CoopPlayersBehavior.mbmp_tradeHistory*",
+
+            // Host-only AI working state: timers and memories only the AI reads. Whole dictionaries over
+            // all settlements or parties that change every few seconds; clients never run the AI.
+            "PoliticalStagnationAndBorderIncidentCampaignBehavior._lastUpdateTimePerSettlement",
+            "NotablesCampaignBehavior._settlementPassedDaysForWeeklyTick",
+            "VillagerCampaignBehavior._villageLastVillagerSendTime",
+            "CaravansCampaignBehavior._caravanLastHomeTownVisitTime", "CaravansCampaignBehavior._tradeActionLogs",
+            "PatrolPartiesCampaignBehavior._partyGenerationQueue", "PatrolPartiesCampaignBehavior._lastHomeSettlementVisitTimes",
+            "PatrolPartiesCampaignBehavior._lastHomeSettlementVisitTimesCoastal",
+        };
+
+        public static bool IsLocalBehavior(string behaviorType) => LocalBehaviors.Contains(behaviorType);
+
+        public static bool IsLocalBehaviorKey(string behaviorType, string key)
+        {
+            string name = behaviorType + "." + key;
+            foreach (string rule in LocalBehaviorKeys)
+            {
+                if (rule.EndsWith("*") ? name.StartsWith(rule.Substring(0, rule.Length - 1), StringComparison.Ordinal) : name == rule) return true;
+            }
+            return false;
+        }
+
         public static bool IsLocalOnly(string memberName) => LocalOnly.Contains(memberName);
 
         public static bool IsFastChannel(string memberName) => FastChannel.Contains(memberName);

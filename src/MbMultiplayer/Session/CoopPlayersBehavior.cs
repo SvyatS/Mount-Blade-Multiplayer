@@ -68,12 +68,18 @@ namespace MbMultiplayer.Session
             ModLog.Info($"[Players] {playerId} -> {hero.StringId} ({hero.Name})");
         }
 
+        /// <summary>Removes a player from the registry (test scenarios only).</summary>
+        public void Forget(string playerId)
+        {
+            if (_heroByPlayer.Remove(playerId)) ModLog.Info($"[Players] {playerId} forgotten");
+        }
+
         public static Hero FindHeroById(string heroId) =>
             Campaign.Current.CampaignObjectManager.Find<Hero>(heroId);
 
         /// <summary>
         /// Whether a player (the host or any client) plays this hero. On a client the registry is the
-        /// one loaded with the world: players who joined later are missing until behavior state syncs.
+        /// host's, replicated as behavior state (D20), so it includes players who joined later.
         /// </summary>
         public bool IsPlayerHero(Hero hero) => hero != null && _heroByPlayer.ContainsValue(hero.StringId);
 

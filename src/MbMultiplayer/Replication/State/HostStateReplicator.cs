@@ -27,6 +27,7 @@ namespace MbMultiplayer.Replication.State
             public readonly Queue<StateBatch> Queued = new Queue<StateBatch>();
             public long BytesSent, Batches;
             public int CheckObjectCursor, CheckContainerCursor;
+            public readonly BehaviorCheck BehaviorChecks = new BehaviorCheck();
         }
 
         private const double CheckInterval = 1.0;
@@ -83,6 +84,19 @@ namespace MbMultiplayer.Replication.State
 
         public long Repairs { get; private set; }
 
+        /// <summary>The client found a behavior's records different: send all of them again.</summary>
+        public void OnBehaviorRepairRequest(RemotePlayer player, BehaviorRepairRequest request)
+        {
+            if (!_peers.TryGetValue(player, out Peer peer)) return;
+            HostBehaviorTracker.Tracked t = _behaviors.Find(request.BehaviorId);
+            if (t == null) return;
+            peer.Space.WriteBehavior(t.Id, _behaviors.Records(t), repair: true);
+            BehaviorRepairs++;
+            ModLog.Info($"[Behaviors] {player.Name}: {t.Id} differs; sent its {t.Values.Count} records again");
+        }
+
+        public long BehaviorRepairs { get; private set; }
+
         private static IEnumerable<int> AllMembers(object obj)
         {
             ClassInfo info = ClassInfo.For(obj.GetType());
@@ -121,6 +135,10 @@ namespace MbMultiplayer.Replication.State
 
         private readonly ServerSession _server;
         private readonly MasterTracker _master = new MasterTracker();
+        private readonly HostBehaviorTracker _behaviors;
+
+        /// <summary>MBMP_NO_BEHAVIORS=1: diagnostics switch, campaign behavior state is not replicated.</summary>
+        private static readonly bool NoBehaviors = Environment.GetEnvironmentVariable("MBMP_NO_BEHAVIORS") == "1";
         private readonly Dictionary<RemotePlayer, Peer> _peers = new Dictionary<RemotePlayer, Peer>();
         private readonly Dictionary<string, int> _changesByMember = new Dictionary<string, int>();
         private readonly Stopwatch _clock = Stopwatch.StartNew();
@@ -131,6 +149,7 @@ namespace MbMultiplayer.Replication.State
         public HostStateReplicator(ServerSession server)
         {
             _server = server;
+            _behaviors = new HostBehaviorTracker(_master);
         }
 
         /// <summary>
@@ -142,6 +161,7 @@ namespace MbMultiplayer.Replication.State
             if (_master.ObjectCount == 0) return;
             var sw = Stopwatch.StartNew();
             _master.SweepAll(OnObjectChanged, OnContainerChanged);
+            _behaviors.UpdateAll(OnBehaviorChanged);
             FlushVolatile(force: true);
             Flush();
             _master.SettleNewObjects();
@@ -154,6 +174,12 @@ namespace MbMultiplayer.Replication.State
             _lastCapture = graph;
             var sw = Stopwatch.StartNew();
             _master.AddGraph(graph);
+            // Campaign behaviors' state lives outside the graph; its baseline is taken at the first capture.
+            if (!_behaviors.Started && !NoBehaviors && TaleWorlds.CampaignSystem.Campaign.Current != null)
+            {
+                _behaviors.Start(TaleWorlds.CampaignSystem.Campaign.Current, _clock.Elapsed.TotalSeconds);
+                _master.SettleNewObjects();
+            }
             ModLog.Info($"[State] Master now tracks {_master.ObjectCount} objects, {_master.ContainerCount} containers " +
                         $"(+{sw.ElapsedMilliseconds} ms)");
         }
@@ -162,7 +188,18 @@ namespace MbMultiplayer.Replication.State
         public void OnWorldSent(RemotePlayer player)
         {
             if (_lastCapture == null) return;
-            _peers[player] = new Peer { Space = new ClientSpace(_lastCapture) };
+            var peer = new Peer { Space = new ClientSpace(_lastCapture) };
+            _peers[player] = peer;
+            // The world it loaded has the behaviors' state as of the save; replace all of it with the
+            // host's live state (behavior-only objects are not in the graph, so they are created anew).
+            int records = 0;
+            foreach (HostBehaviorTracker.Tracked t in _behaviors.All)
+            {
+                if (t.Failed || t.Values.Count == 0) continue;
+                peer.Space.WriteBehavior(t.Id, _behaviors.Records(t), repair: false);
+                records += t.Values.Count;
+            }
+            ModLog.Info($"[Behaviors] {player.Name}: {records} records of {_behaviors.Count} behaviors queued");
         }
 
         public void OnPlayerJoined(RemotePlayer player)
@@ -192,11 +229,13 @@ namespace MbMultiplayer.Replication.State
 
             _master.Sweep(SweepBudget, OnObjectChanged, OnContainerChanged);
             double now = _clock.Elapsed.TotalSeconds;
+            _behaviors.Tick(now, OnBehaviorChanged);
             if (now >= _nextFlush)
             {
                 _nextFlush = now + FlushInterval;
                 FlushVolatile(force: false);
                 Flush();
+                SendBehaviorChecks();
                 if (now >= _nextCheck)
                 {
                     _nextCheck = now + CheckInterval;
@@ -283,6 +322,39 @@ namespace MbMultiplayer.Replication.State
             }
         }
 
+        /// <summary>
+        /// Changed records go to every client; a check entry (hash of the records as just sent, in the
+        /// client's numbering) goes with the next flush, after the batch that carries them.
+        /// </summary>
+        private void OnBehaviorChanged(HostBehaviorTracker.Tracked t, List<KeyValuePair<string, object>> changed, bool check)
+        {
+            foreach (Peer peer in _peers.Values)
+            {
+                if (changed.Count > 0)
+                {
+                    int before = peer.Space.PendingLength;
+                    peer.Space.WriteBehavior(t.Id, changed, repair: false);
+                    peer.Space.FlushPending(); // new nested objects now, to count them with the records
+                    t.Bytes += peer.Space.PendingLength - before;
+                }
+                if (check && peer.Live) peer.BehaviorChecks.Entries.Add(new BehaviorCheck.Entry { BehaviorId = t.Id, Hash = HostBehaviorTracker.Hash(t, peer.Space) });
+            }
+            _behaviorRecordsSent += changed.Count;
+        }
+
+        private long _behaviorRecordsSent;
+
+        private void SendBehaviorChecks()
+        {
+            foreach (KeyValuePair<RemotePlayer, Peer> pair in _peers)
+            {
+                BehaviorCheck check = pair.Value.BehaviorChecks;
+                if (check.Entries.Count == 0) continue;
+                if (pair.Value.Live) Send(pair.Key, pair.Value, check);
+                pair.Value.BehaviorChecks.Entries.Clear();
+            }
+        }
+
         private void OnContainerChanged(object container)
         {
             _changedContainers++;
@@ -324,6 +396,7 @@ namespace MbMultiplayer.Replication.State
             string top = string.Join(", ", _changesByMember.OrderByDescending(kv => kv.Value).Take(12).Select(kv => $"{kv.Key}={kv.Value}"));
             ModLog.Info($"[State] sweeps {_master.Sweeps}, tracked {_master.ObjectCount}/{_master.ContainerCount}, " +
                         $"changed objects {_changedObjects}, containers {_changedContainers}; top members: {top}");
+            ModLog.Info($"[Behaviors] {_behaviors.Describe(8)}; records sent {_behaviorRecordsSent}, repairs {BehaviorRepairs}");
         }
     }
 }

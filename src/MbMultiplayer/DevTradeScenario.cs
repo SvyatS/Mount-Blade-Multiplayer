@@ -273,7 +273,8 @@ namespace MbMultiplayer
                 case 32 when ClientEncounters.Meeting != null && Campaign.Current.ConversationManager.IsConversationInProgress && t >= _at + 1:
                     Check("met the caravan", ClientEncounters.Meeting == _caravan, ClientEncounters.Meeting.StringId);
                     // The game's caravan AI once sold a remote player's "overweight" goods on leaving a town.
-                    Check("left the town: nothing sold", Hero.MainHero.Gold == _gold && Party.ItemRoster.GetItemNumber(_good) == _goods,
+                    // Gold may only drop: on the way to the caravan a day can pass and wages be paid.
+                    Check("left the town: nothing sold", Hero.MainHero.Gold <= _gold && Party.ItemRoster.GetItemNumber(_good) == _goods,
                           $"gold {Hero.MainHero.Gold} vs {_gold}, {_good.StringId} {Party.ItemRoster.GetItemNumber(_good)} vs {_goods}");
                     ModLog.Info($"[Dev] Trade: talking; options {Options()}");
                     Next(t);

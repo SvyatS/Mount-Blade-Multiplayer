@@ -151,7 +151,7 @@ namespace MbMultiplayer.Replication.State
 
         public string Stats =>
             $"{_batches} batches, {_ops} ops, {_bytes / 1024.0:F1} KB, {ObjectsCreated} objects created, {PartiesRemoved} parties removed, {_errors} errors, {CheckStats}, " +
-            $"space {_objects.Count}/{_containers.Count}";
+            $"space {_objects.Count}/{_containers.Count}; {BehaviorStats}";
 
         public void Apply(StateBatch batch)
         {
@@ -183,6 +183,7 @@ namespace MbMultiplayer.Replication.State
                         case StateOps.CreateContainer: CreateContainer(reader, adapter); break;
                         case StateOps.SetMembers: SetMembers(reader, adapter); break;
                         case StateOps.SetContainer: SetContainer(reader, adapter); break;
+                        case StateOps.SetBehavior: SetBehavior(reader, adapter); break;
                         default: throw new ProtocolException($"unknown state op {op}");
                     }
                 }
@@ -203,6 +204,9 @@ namespace MbMultiplayer.Replication.State
                 Materializer.RefreshRoster(touched);
             }
             _touchedThisBatch.Clear();
+            // Behavior records last: the containers they reference are filled by now.
+            Diagnostics.Watchdog.Step = $"apply {_pendingBehaviors.Count} behaviors of batch {batch.Sequence}";
+            ApplyBehaviors();
             partiesBefore.ExceptWith(TaleWorlds.CampaignSystem.Party.MobileParty.All);
             if (partiesBefore.Count > 0)
             {
@@ -365,6 +369,110 @@ namespace MbMultiplayer.Replication.State
         }
 
         private const string AttachedToMember = "MobileParty._attachedTo";
+
+        // Behavior id -> records received in this batch; ids of repaired behaviors (to log what differed).
+        private readonly Dictionary<string, Dictionary<string, object>> _pendingBehaviors = new Dictionary<string, Dictionary<string, object>>();
+        private readonly HashSet<string> _repairedBehaviors = new HashSet<string>();
+        private readonly HashSet<string> _missingBehaviors = new HashSet<string>();
+        private long _behaviorRecords, _behaviorLoads, _behaviorErrors, _behaviorChecks, _behaviorMismatches;
+
+        private void SetBehavior(NetDataReader r, NetReaderAdapter adapter)
+        {
+            string id = r.GetString();
+            byte flags = r.GetByte();
+            int count = (int)r.GetVarUInt();
+            if (!_pendingBehaviors.TryGetValue(id, out Dictionary<string, object> records))
+            {
+                _pendingBehaviors[id] = records = new Dictionary<string, object>();
+            }
+            for (int i = 0; i < count; i++)
+            {
+                string key = r.GetString();
+                records[key] = RecordCodec.Read(r, this, adapter);
+            }
+            if ((flags & ClientSpace.BehaviorRepairFlag) != 0) _repairedBehaviors.Add(id);
+            _behaviorRecords += count;
+        }
+
+        /// <summary>Gives each behavior its new records through its own SyncData, as the loader does.</summary>
+        private void ApplyBehaviors()
+        {
+            if (_pendingBehaviors.Count == 0) return;
+            TaleWorlds.CampaignSystem.Campaign campaign = TaleWorlds.CampaignSystem.Campaign.Current;
+            foreach (KeyValuePair<string, Dictionary<string, object>> pair in _pendingBehaviors)
+            {
+                TaleWorlds.CampaignSystem.CampaignBehaviorBase behavior = campaign == null ? null : BehaviorRecords.Find(campaign, pair.Key);
+                if (behavior == null)
+                {
+                    if (_missingBehaviors.Add(pair.Key)) ModLog.Error($"[Behaviors] The host sent state of {pair.Key}, which this game does not have");
+                    continue;
+                }
+                string type = behavior.GetType().Name;
+                if (ReplicationExclusions.IsLocalBehavior(type)) continue;
+                var records = pair.Value.Where(kv => !ReplicationExclusions.IsLocalBehaviorKey(type, kv.Key)).ToList();
+                try
+                {
+                    if (_repairedBehaviors.Contains(pair.Key)) LogBehaviorDifferences(behavior, records);
+                    BehaviorRecords.Load(behavior, records);
+                    _behaviorLoads++;
+                }
+                catch (Exception ex)
+                {
+                    if (_behaviorErrors++ < 20) ModLog.Error($"[Behaviors] Loading {records.Count} records into {pair.Key} failed", ex);
+                }
+            }
+            _pendingBehaviors.Clear();
+            _repairedBehaviors.Clear();
+        }
+
+        private void LogBehaviorDifferences(TaleWorlds.CampaignSystem.CampaignBehaviorBase behavior, List<KeyValuePair<string, object>> host)
+        {
+            Dictionary<string, object> local = BehaviorRecords.Snapshot(behavior).ToDictionary(kv => kv.Key, kv => kv.Value);
+            foreach (KeyValuePair<string, object> record in host)
+            {
+                local.TryGetValue(record.Key, out object mine);
+                if (RecordCodec.Hash(mine, this) == RecordCodec.Hash(record.Value, this)) continue;
+                LogDetail($"behavior {behavior.StringId}.{record.Key}: host '{DescribeRecord(record.Value)}', here '{DescribeRecord(mine)}'");
+            }
+        }
+
+        private static string DescribeRecord(object value) =>
+            value is System.Collections.ICollection c && RecordCodec.IsContainer(value) ? $"{value.GetType().Name}[{c.Count}]" : StateHash.Preview(value);
+
+        /// <summary>Compares the host's hashes of behavior records with this game's; asks for repairs.</summary>
+        public void Check(BehaviorCheck check)
+        {
+            TaleWorlds.CampaignSystem.Campaign campaign = TaleWorlds.CampaignSystem.Campaign.Current;
+            if (campaign == null) return;
+            foreach (BehaviorCheck.Entry entry in check.Entries)
+            {
+                TaleWorlds.CampaignSystem.CampaignBehaviorBase behavior = BehaviorRecords.Find(campaign, entry.BehaviorId);
+                if (behavior == null) continue;
+                _behaviorChecks++;
+                ulong hash;
+                try
+                {
+                    hash = RecordCodec.Hash(BehaviorRecords.Snapshot(behavior), this);
+                }
+                catch (Exception ex)
+                {
+                    if (_behaviorErrors++ < 20) ModLog.Error($"[Behaviors] Reading {entry.BehaviorId} failed", ex);
+                    continue;
+                }
+                if (hash == entry.Hash) continue;
+                _behaviorMismatches++;
+                if (_behaviorMismatches <= 30) ModLog.Error($"[Check] DESYNC in behavior {entry.BehaviorId}");
+                SendToHost?.Invoke(new BehaviorRepairRequest { BehaviorId = entry.BehaviorId });
+            }
+        }
+
+        public long BehaviorLoads => _behaviorLoads;
+        public long BehaviorErrors => _behaviorErrors;
+        public long BehaviorChecks => _behaviorChecks;
+        public long BehaviorMismatches => _behaviorMismatches;
+
+        public string BehaviorStats =>
+            $"behaviors: {_behaviorRecords} records, {_behaviorLoads} loads, {_behaviorErrors} errors, checked {_behaviorChecks}, mismatched {_behaviorMismatches}";
 
         private void SetContainer(NetDataReader r, NetReaderAdapter adapter)
         {

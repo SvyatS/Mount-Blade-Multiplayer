@@ -31,6 +31,8 @@ namespace MbMultiplayer.Core.Protocol
             [MessageType.StateCheck] = () => new Replication.StateCheck(),
             [MessageType.CheckDetailRequest] = () => new Replication.CheckDetailRequest(),
             [MessageType.CheckDetail] = () => new Replication.CheckDetail(),
+            [MessageType.BehaviorCheck] = () => new Replication.BehaviorCheck(),
+            [MessageType.BehaviorRepairRequest] = () => new Replication.BehaviorRepairRequest(),
             [MessageType.MoveParty] = () => new Commands.MoveParty(),
             [MessageType.SettlementCommand] = () => new Commands.SettlementCommand(),
             [MessageType.InventoryCommand] = () => new Commands.InventoryCommand(),

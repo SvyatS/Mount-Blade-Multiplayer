@@ -309,6 +309,58 @@ namespace MbMultiplayer.Core.Replication
         }
     }
 
+    /// <summary>
+    /// Server → client (reliable ordered, after the state batches it refers to): per campaign behavior,
+    /// a hash of its replicated SyncData records in the client's numbering, as last sent.
+    /// </summary>
+    public sealed class BehaviorCheck : IMessage
+    {
+        public MessageType Type => MessageType.BehaviorCheck;
+
+        public const int MaxEntries = 1024;
+
+        public struct Entry
+        {
+            public string BehaviorId;
+            public ulong Hash;
+        }
+
+        public readonly List<Entry> Entries = new List<Entry>();
+
+        public void Write(NetDataWriter w)
+        {
+            w.PutVarUInt((uint)Entries.Count);
+            foreach (Entry e in Entries)
+            {
+                w.Put(e.BehaviorId ?? "");
+                w.Put(e.Hash);
+            }
+        }
+
+        public void Read(NetDataReader r)
+        {
+            uint count = r.GetVarUInt();
+            if (count > MaxEntries) throw new ProtocolException("too many behavior check entries");
+            Entries.Clear();
+            for (int i = 0; i < count; i++)
+            {
+                Entries.Add(new Entry { BehaviorId = r.GetString(), Hash = r.GetULong() });
+            }
+        }
+    }
+
+    /// <summary>Client → server: a behavior's records differ from the host's; send them all again.</summary>
+    public sealed class BehaviorRepairRequest : IMessage
+    {
+        public MessageType Type => MessageType.BehaviorRepairRequest;
+
+        public string BehaviorId = "";
+
+        public void Write(NetDataWriter w) => w.Put(BehaviorId ?? "");
+
+        public void Read(NetDataReader r) => BehaviorId = r.GetString();
+    }
+
     public static class Digest
     {
         /// <summary>Sum of mixed ids: order-independent, and unlike XOR, duplicates do not cancel out.</summary>
