@@ -22,9 +22,49 @@ namespace MbMultiplayer.Commands
         public static void OnMove(RemotePlayer player, MoveParty command)
         {
             string error = Apply(player, command);
+            if (error == null)
+            {
+                LastOrder[player.HeroId] = command;
+                Interrupted.Remove(player.HeroId);
+            }
             // Keyboard movement sends up to 10 orders a second: log the first ones and every refusal.
             if (error != null) ModLog.Info($"[Commands] {player.Name}: {command} refused: {error}");
             else if (_logged++ < 50) ModLog.Info($"[Commands] {player.Name}: {command}");
+        }
+
+        private static readonly Dictionary<string, MoveParty> LastOrder = new Dictionary<string, MoveParty>();
+        private static readonly HashSet<string> Interrupted = new HashSet<string>();
+
+        /// <summary>
+        /// R9: while the player is in a menu, a conversation or a full screen, their party waits where it
+        /// is and nobody attacks it (RemoteBattles); then it goes on with the order it had.
+        /// </summary>
+        public static void OnBusy(RemotePlayer player, PlayerBusy message)
+        {
+            Hero hero = CoopPlayersBehavior.FindHeroById(player.HeroId);
+            RemoteBattles.OnBusy(hero, message.Busy);
+            MobileParty party = hero?.PartyBelongedTo;
+            bool free = party != null && party.LeaderHero == hero && party.IsActive && party.CurrentSettlement == null && party.MapEvent == null
+                        && (party.Army == null || party.Army.LeaderParty == party)
+                        && !RemoteBattles.IsChoosing(party) && RemoteMeetings.TargetOf(party) == null;
+            if (message.Busy)
+            {
+                if (!free || party.DefaultBehavior == AiBehavior.Hold || !LastOrder.ContainsKey(player.HeroId)) return;
+                Interrupted.Add(player.HeroId);
+                party.SetMoveModeHold();
+                ModLog.Info($"[Commands] {player.Name} is busy: {party.StringId} waits");
+            }
+            else if (Interrupted.Remove(player.HeroId) && free)
+            {
+                string error = Apply(player, LastOrder[player.HeroId]);
+                ModLog.Info($"[Commands] {player.Name} is back: {party.StringId} goes on ({error ?? LastOrder[player.HeroId].ToString()})");
+            }
+        }
+
+        public static void Clear()
+        {
+            LastOrder.Clear();
+            Interrupted.Clear();
         }
 
         public static void OnSettlement(RemotePlayer player, SettlementCommand command)
@@ -41,6 +81,19 @@ namespace MbMultiplayer.Commands
             MobileParty party = hero?.PartyBelongedTo;
             ModLog.Info($"[Commands] {player.Name}: meeting {command}");
             if (party != null && party.LeaderHero == hero) RemoteMeetings.OnCommand(party, command);
+        }
+
+        public static void OnCaptivity(RemotePlayer player, CaptivityMessage command)
+        {
+            Hero hero = CoopPlayersBehavior.FindHeroById(player.HeroId);
+            string error = command.Kind == CaptivityKind.Accept ? RemoteCaptivity.Accept(hero, command.Gold) : "not a player's message";
+            ModLog.Info($"[Commands] {player.Name}: captivity {command}{(error != null ? " refused: " + error : "")}");
+        }
+
+        public static void OnEncounter(RemotePlayer player, EncounterChoice command)
+        {
+            string error = RemoteBattles.Choose(CoopPlayersBehavior.FindHeroById(player.HeroId), command);
+            ModLog.Info($"[Commands] {player.Name}: encounter {command}{(error != null ? " refused: " + error : "")}");
         }
 
         public static void OnRecruit(RemotePlayer player, RecruitCommand command, Action<CommandResult> reply)
@@ -77,6 +130,7 @@ namespace MbMultiplayer.Commands
             if (party == null || party.LeaderHero != hero) return "the player leads no party";
             if (!party.IsActive) return "the party is not active";
             if (party.MapEvent != null) return "the party is in a battle";
+            if (RemoteBattles.IsChoosing(party)) return "the party has met an enemy";
             if (party.Army != null && party.Army.LeaderParty != party) return "the party follows its army";
 
             var navigation = (MobileParty.NavigationType)command.Navigation;

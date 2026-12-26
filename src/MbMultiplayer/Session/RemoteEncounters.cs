@@ -65,19 +65,21 @@ namespace MbMultiplayer.Session
         /// <summary>The party caught up with the party it was sent to: a meeting, if one is possible (RemoteMeetings).</summary>
         private static void HandleParty(MobileParty party, float dt)
         {
-            if (RemoteMeetings.TargetOf(party) != null) return;
+            if (RemoteMeetings.TargetOf(party) != null || RemoteBattles.IsChoosing(party)) return;
             MobileParty target = party.ShortTermTargetParty;
             IInteractablePoint interactable = party.Ai.AiBehaviorInteractable;
             if (target == null || interactable == null || !interactable.CanPartyInteract(party, dt)) return;
 
-            string refusal = RemoteMeetings.CannotMeet(party, target);
+            bool hostile = FactionManager.IsAtWarAgainstFaction(party.MapFaction, target.MapFaction);
+            string refusal = hostile ? RemoteBattles.Start(party, target, playerAttacks: true) : RemoteMeetings.CannotMeet(party, target);
+            if (hostile && refusal == null) return;
             if (refusal == null)
             {
                 RemoteMeetings.Start(party, target);
             }
             else if (_refusedLogged++ < 20)
             {
-                // Followed, but not met: battles and other meetings come later.
+                // Followed, but not met: other meetings come later.
                 Log($"{party.StringId} reached {target.StringId}, no meeting: {refusal}");
             }
         }

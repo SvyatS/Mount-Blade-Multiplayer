@@ -7,11 +7,11 @@ using TaleWorlds.CampaignSystem.Party;
 namespace MbMultiplayer.Patches
 {
     /// <summary>
-    /// Host side, temporary until encounters with remote players exist (decision of 2026-10-15):
-    /// remote players' parties take part in no game encounter. They enter settlements through
-    /// RemoteEncounters (M2.5) and otherwise stop at the gate; nobody (AI or the host) can start a
-    /// battle with them, and the AI does not choose them as targets. Their own AI makes no decisions
-    /// (RemotePlayers), like the host's main party.
+    /// Host side: remote players' parties take part in no encounter of the game's own. They enter
+    /// settlements through RemoteEncounters (M2.5) and meet hostile parties through RemoteBattles
+    /// (D30), where the player decides; the AI goes after them only while they can be attacked. The
+    /// host's own party never fights them. Their own AI makes no decisions (RemotePlayers), like the
+    /// host's main party.
     /// </summary>
     [HarmonyPatch]
     internal static class RemotePartyPatches
@@ -29,13 +29,24 @@ namespace MbMultiplayer.Patches
             return false;
         }
 
-        /// <summary>Anyone reaching a remote party (AI or the host's main party) starts no encounter.</summary>
+        /// <summary>
+        /// A hostile AI party reaching a remote party: the player is asked (RemoteBattles). The host's
+        /// main party meets neither remote parties nor anyone fighting them.
+        /// </summary>
         [HarmonyPrefix]
         [HarmonyPatch(typeof(MobileParty), nameof(MobileParty.OnPartyInteraction))]
-        private static bool PartyInteraction(MobileParty __instance, MobileParty engagingParty) =>
-            !RemotePlayers.IsRemoteParty(__instance) && !RemotePlayers.IsRemoteParty(engagingParty) && !HostClock.IsHostPartyFrozen(__instance);
+        private static bool PartyInteraction(MobileParty __instance, MobileParty engagingParty)
+        {
+            if (RemotePlayers.IsRemoteParty(__instance))
+            {
+                if (!engagingParty.IsMainParty && !RemotePlayers.IsRemoteParty(engagingParty)) RemoteBattles.OnEngaged(__instance, engagingParty);
+                return false;
+            }
+            if (engagingParty.IsMainParty && (RemoteBattles.InRemoteBattle(__instance) || RemoteBattles.IsHeld(__instance))) return false;
+            return !RemotePlayers.IsRemoteParty(engagingParty) && !HostClock.IsHostPartyFrozen(__instance);
+        }
 
-        /// <summary>Last line: no battle with a remote party, whoever starts it.</summary>
+        /// <summary>Last line: the game itself starts no battle with a remote party (RemoteBattles does).</summary>
         [HarmonyPrefix]
         [HarmonyPatch(typeof(EncounterManager), nameof(EncounterManager.StartPartyEncounter))]
         private static bool StartPartyEncounter(PartyBase attackerParty, PartyBase defenderParty) =>
@@ -89,14 +100,14 @@ namespace MbMultiplayer.Patches
             ModLog.Info($"[Players] {__instance.StringId} gold {__instance.Gold} -> {value}:\n{System.Environment.StackTrace}");
         }
 
-        /// <summary>The AI does not go after remote parties, or the host's while it is frozen: it could never reach an encounter with them.</summary>
+        /// <summary>The AI does not go after a player it could not fight: a busy or absent one, or the host while frozen.</summary>
         [HarmonyPostfix]
         [HarmonyPatch(typeof(DefaultMobilePartyAIModel), nameof(DefaultMobilePartyAIModel.GetBestInitiativeBehavior))]
         private static void BestInitiative(ref AiBehavior bestInitiativeBehavior, ref MobileParty bestInitiativeTargetParty,
                                            ref float bestInitiativeBehaviorScore)
         {
             if (bestInitiativeBehavior == AiBehavior.EngageParty &&
-                (RemotePlayers.IsRemoteParty(bestInitiativeTargetParty) || HostClock.IsHostPartyFrozen(bestInitiativeTargetParty)))
+                (RemotePlayers.IsRemoteParty(bestInitiativeTargetParty) && !RemoteBattles.CanBeAttacked(bestInitiativeTargetParty) || HostClock.IsHostPartyFrozen(bestInitiativeTargetParty)))
             {
                 bestInitiativeBehavior = AiBehavior.None;
                 bestInitiativeTargetParty = null;

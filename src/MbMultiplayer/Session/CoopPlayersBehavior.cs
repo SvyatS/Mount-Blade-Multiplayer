@@ -17,6 +17,7 @@ namespace MbMultiplayer.Session
 
         public override void RegisterEvents()
         {
+            CampaignEvents.OnSessionLaunchedEvent.AddNonSerializedListener(this, ClientBattles.AddMenus);
             CampaignEvents.OnGameLoadedEvent.AddNonSerializedListener(this, _ =>
             {
                 // A joining client takes over its own hero before the map screen is built.

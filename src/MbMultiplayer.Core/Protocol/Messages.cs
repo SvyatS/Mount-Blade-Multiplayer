@@ -32,6 +32,11 @@ namespace MbMultiplayer.Core.Protocol
         PartyMeeting = 34,
         RecruitCommand = 35,
         ArmyCommand = 36,
+        Captivity = 37,
+        EncounterOffer = 38,
+        EncounterChoice = 39,
+        EncounterResult = 40,
+        PlayerBusy = 41,
 
         // Live battles (S6, M4)
         BattleBegin = 50,

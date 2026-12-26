@@ -14,8 +14,8 @@ namespace MbMultiplayer.Session
     /// conversation is over. The client talks to the party's leader (ClientEncounters) and may trade
     /// with it (Trade.HostInventory checks the meeting).
     ///
-    /// So far only caravans not at war with the player: anything else is followed but never met
-    /// (battles are M4).
+    /// So far only caravans not at war with the player; hostile parties are RemoteBattles, anyone
+    /// else is followed but not met.
     /// </summary>
     internal static class RemoteMeetings
     {
@@ -47,7 +47,7 @@ namespace MbMultiplayer.Session
             if (target.MapEvent != null || target.SiegeEvent != null) return "in a battle";
             if (target.CurrentSettlement != null) return "in a settlement";
             if (FactionManager.IsAtWarAgainstFaction(party.MapFaction, target.MapFaction)) return "hostile";
-            if (IsHeld(target)) return "already meeting someone";
+            if (IsHeld(target) || RemoteBattles.IsHeld(target)) return "already meeting someone";
             return null;
         }
 

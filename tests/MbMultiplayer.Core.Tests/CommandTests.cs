@@ -158,6 +158,33 @@ namespace MbMultiplayer.Core.Tests
         }
 
         [Fact]
+        public void Captivity_message_round_trips_and_rejects_unknown_kinds()
+        {
+            var sent = new CaptivityMessage { Kind = CaptivityKind.Offer, Gold = 1234 };
+            var got = (CaptivityMessage)MessageCodec.Decode(new NetDataReader(MessageCodec.Encode(sent)));
+            Assert.Equal(CaptivityKind.Offer, got.Kind);
+            Assert.Equal(1234, got.Gold);
+
+            NetDataWriter w = MessageCodec.Encode(sent);
+            w.Data[2] = 9;
+            Assert.Throws<ProtocolException>(() => MessageCodec.Decode(new NetDataReader(w)));
+        }
+
+        [Fact]
+        public void Encounter_messages_round_trip()
+        {
+            T Copy<T>(T m) where T : IMessage => (T)MessageCodec.Decode(new NetDataReader(MessageCodec.Encode(m)));
+
+            var offer = Copy(new EncounterOffer { EnemyId = "looters_1", PlayerAttacks = true, CanFight = true, RetreatCost = -1, Seconds = 90 });
+            Assert.Equal("caught looters_1, retreat costs -1", offer.ToString());
+            Assert.Equal(90, offer.Seconds);
+            Assert.Equal("Surrender looters_1", Copy(new EncounterChoice { Action = EncounterAction.Surrender, EnemyId = "looters_1" }).ToString());
+            var result = new EncounterResult { Outcome = EncounterOutcome.Won, EnemyName = "Looters", Died = 1, Wounded = 2, Prisoners = 3, Items = 4, Gold = -5, Renown = 1.5f };
+            Assert.Equal(result.ToString(), Copy(result).ToString());
+            Assert.True(Copy(new PlayerBusy { Busy = true }).Busy);
+        }
+
+        [Fact]
         public void Inventory_command_rejects_unknown_kinds()
         {
             NetDataWriter w = MessageCodec.Encode(new InventoryCommand { Sequence = 1, Kind = InventoryKind.Party });

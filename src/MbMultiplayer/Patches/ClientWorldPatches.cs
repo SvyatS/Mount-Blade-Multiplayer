@@ -34,6 +34,7 @@ namespace MbMultiplayer.Patches
             "town_leave", "leave", "trade", "recruit_volunteers",
             "town_wait", "village_wait", "wait_leave",
             "town_outside_leave",
+            ClientBattles.SendTroopsOption, ClientBattles.RetreatOption, ClientBattles.SurrenderOption,
         };
 
         private static readonly TextObject NotYet = new TextObject("{=mbmp_not_yet}Not available in co-op yet");

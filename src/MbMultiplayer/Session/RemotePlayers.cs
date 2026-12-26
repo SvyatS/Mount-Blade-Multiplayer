@@ -122,6 +122,7 @@ namespace MbMultiplayer.Session
         /// <summary>The player left: the party stops where it is.</summary>
         public static void OnPlayerLeft(string heroId)
         {
+            RemoteBattles.OnBusy(CoopPlayersBehavior.FindHeroById(heroId), busy: false);
             MobileParty party = CoopPlayersBehavior.FindHeroById(heroId)?.PartyBelongedTo;
             if (party != null && party.LeaderHero?.StringId == heroId) RemoteMeetings.End(party, "the player left", tellClient: false);
             if (party != null && party.LeaderHero?.StringId == heroId && party.MapEvent == null)

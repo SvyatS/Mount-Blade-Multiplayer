@@ -41,7 +41,8 @@ namespace MbMultiplayer.Session
                 error = $"hero '{heroId}' not found in the world";
                 return false;
             }
-            if (hero.Clan == null || hero.PartyBelongedTo == null)
+            MobileParty party = RemoteCaptivity.PartyOf(hero); // waiting for its leader while the hero is a prisoner
+            if (hero.Clan == null || party == null)
             {
                 error = $"hero '{heroId}' has no clan or party";
                 return false;
@@ -60,7 +61,7 @@ namespace MbMultiplayer.Session
 
                 Game.Current.PlayerTroop = hero.CharacterObject;
                 SetProperty(campaign, "PlayerDefaultFaction", hero.Clan);
-                SetProperty(campaign, "MainParty", hero.PartyBelongedTo);
+                SetProperty(campaign, "MainParty", party);
 
                 ModLog.Info($"[Binding] Main hero {previous?.StringId} -> {Hero.MainHero?.StringId} ({Hero.MainHero?.Name}), " +
                             $"clan {Clan.PlayerClan?.StringId}, main party {MobileParty.MainParty?.StringId}");
@@ -77,7 +78,8 @@ namespace MbMultiplayer.Session
         public static bool IsBoundTo(string heroId) =>
             Hero.MainHero?.StringId == heroId
             && Clan.PlayerClan == Hero.MainHero.Clan
-            && MobileParty.MainParty == Hero.MainHero.PartyBelongedTo;
+            && MobileParty.MainParty != null
+            && MobileParty.MainParty == RemoteCaptivity.PartyOf(Hero.MainHero);
 
         /// <summary>
         /// Sets a property or field (the game mixes both for this state). Walks base types: a private

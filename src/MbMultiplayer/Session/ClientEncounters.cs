@@ -57,6 +57,14 @@ namespace MbMultiplayer.Session
         public static void Tick()
         {
             if (_send == null || !(GameStateManager.Current?.ActiveState is MapState)) return;
+            if (ClientCaptivity.Tick() || ClientBattles.Tick())
+            {
+                // Whatever was open is over; the host has ended its side already.
+                _shown = null;
+                _pendingMeeting = _meeting = null;
+                _pendingGate = _gate = null;
+                return;
+            }
             if (TickMeeting()) return;
             Settlement current = MobileParty.MainParty?.CurrentSettlement;
 

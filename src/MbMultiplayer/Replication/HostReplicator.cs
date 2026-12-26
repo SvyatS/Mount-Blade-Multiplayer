@@ -98,7 +98,7 @@ namespace MbMultiplayer.Replication
             {
                 RemotePlayer player = pair.Key;
                 Hero hero = CoopPlayersBehavior.FindHeroById(player.HeroId);
-                MobileParty own = hero?.PartyBelongedTo;
+                MobileParty own = RemoteCaptivity.PartyOf(hero);
                 Vec2 center = own?.Position.ToVec2() ?? Vec2.Zero;
                 Clan clan = hero?.Clan;
 

@@ -161,7 +161,8 @@ namespace MbMultiplayer.Dev
         private static double _moveStart = -1, _nextMoveLog, _stepAt;
         private static int _moveStep;
         private static readonly DevChecks MoveChecks = new DevChecks("Move");
-        private static TaleWorlds.CampaignSystem.CampaignVec2 _movePoint;
+        private static TaleWorlds.CampaignSystem.CampaignVec2 _movePoint, _pausedAt;
+        private static int _pause;
         private static float _chaseDistance; private static float _chaseClosest = float.MaxValue;
         private static TaleWorlds.CampaignSystem.CampaignVec2? _holdAt;
 
@@ -187,6 +188,21 @@ namespace MbMultiplayer.Dev
                     .FirstOrDefault();
                 ModLog.Info($"[Dev] Move: go to {_moveTown?.StringId} ({_moveTown?.Name}), {Math.Sqrt(_moveTown?.GatePosition.DistanceSquared(party.Position) ?? 0):F1} away");
                 if (_moveTown != null) party.SetMoveGoToSettlement(_moveTown, TaleWorlds.CampaignSystem.Party.MobileParty.NavigationType.Default, false);
+            }
+            // R9: a window opened on the way stops the party; closed, the party goes on to the town by itself.
+            else if (_moveStep == 1 && _pause < 3 && party.CurrentSettlement == null && t >= 7 + _pause * 3)
+            {
+                if (_pause == 0)
+                {
+                    TaleWorlds.Library.InformationManager.ShowInquiry(new TaleWorlds.Library.InquiryData("Test", "A window on the way", true, false, "OK", "", null, null));
+                }
+                else if (_pause == 1) _pausedAt = party.Position;
+                else
+                {
+                    MoveChecks.Check("waits while a window is open", party.Position.Distance(_pausedAt) < 0.1f, $"moved {party.Position.Distance(_pausedAt):F2} in 3 s");
+                    TaleWorlds.Library.InformationManager.HideInquiry();
+                }
+                _pause++;
             }
             else if (_moveStep == 1 && party.CurrentSettlement == _moveTown && CurrentMenu == "town")
             {
@@ -276,14 +292,30 @@ namespace MbMultiplayer.Dev
             }
         }
 
+        /// <summary>MBMP_PROTECT=1 (host): the AI leaves remote players alone, for scenarios about something else.</summary>
+        private static readonly bool Protect = Environment.GetEnvironmentVariable("MBMP_PROTECT") == "1";
+
+        private static void ProtectPlayers()
+        {
+            if (!Protect || CoopSession.Role != CoopRole.Host || TaleWorlds.CampaignSystem.Campaign.Current == null) return;
+            foreach (var hero in CoopPlayersBehavior.Current?.RemotePlayerHeroes() ?? Enumerable.Empty<TaleWorlds.CampaignSystem.Hero>())
+            {
+                var party = RemoteCaptivity.PartyOf(hero);
+                if (party != null && !party.ShouldBeIgnored) party.IgnoreForHours(48f);
+            }
+        }
+
         private static void TickInGame()
         {
             ForceHostTime();
+            ProtectPlayers();
             TickClientMove();
             DevTradeScenario.Tick();
             DevArmyScenario.Tick();
             DevBehaviorScenario.Tick();
             DevSoakScenario.Tick();
+            DevCaptiveScenario.Tick();
+            DevHostileScenario.Tick();
             if (_inGameActionsDone || TaleWorlds.CampaignSystem.Campaign.Current == null) return;
             try
             {

@@ -135,6 +135,15 @@ namespace MbMultiplayer.Session
                     case Core.Commands.PartyMeeting meeting:
                         Commands.HostCommands.OnMeeting(p, meeting);
                         break;
+                    case Core.Commands.CaptivityMessage captivity:
+                        Commands.HostCommands.OnCaptivity(p, captivity);
+                        break;
+                    case Core.Commands.EncounterChoice choice:
+                        Commands.HostCommands.OnEncounter(p, choice);
+                        break;
+                    case Core.Commands.PlayerBusy busy:
+                        Commands.HostCommands.OnBusy(p, busy);
+                        break;
                     case Core.Commands.RecruitCommand recruit:
                         Commands.HostCommands.OnRecruit(p, recruit, reply => _server?.Send(p, reply));
                         break;
@@ -169,6 +178,10 @@ namespace MbMultiplayer.Session
             RemotePlayer player = _server?.Players.FirstOrDefault(p => p.HeroId == hero?.StringId && p.State == RemotePlayerState.InGame);
             if (player != null) _server.Send(player, message);
         }
+
+        /// <summary>Host: the player of this hero is connected and in the game.</summary>
+        public static bool IsInGame(Hero hero) =>
+            hero != null && _server != null && _server.Players.Any(p => p.HeroId == hero.StringId && p.State == RemotePlayerState.InGame);
 
         /// <summary>A live battle's message from another player (S6; M4 builds on it).</summary>
         internal static event Action<Core.Battle.IBattleMessage> BattleMessage;
@@ -268,6 +281,9 @@ namespace MbMultiplayer.Session
                     else Trade.ClientInventory.OnResult(result);
                 }
                 else if (m is Core.Commands.PartyMeeting meeting) ClientEncounters.OnMeeting(meeting);
+                else if (m is Core.Commands.CaptivityMessage captivity) ClientCaptivity.OnMessage(captivity);
+                else if (m is Core.Commands.EncounterOffer offer) ClientBattles.OnOffer(offer);
+                else if (m is Core.Commands.EncounterResult outcome) ClientBattles.OnResult(outcome);
                 else if (m is Core.Battle.IBattleMessage battle) BattleMessage?.Invoke(battle);
                 else _clientReplicator?.OnMessage(m);
             };
@@ -390,6 +406,8 @@ namespace MbMultiplayer.Session
             {
                 RemotePlayers.Tick();
                 RemoteMeetings.Tick();
+                RemoteBattles.Tick();
+                RemoteCaptivity.Tick();
                 _hostReplicator?.Tick();
                 _stateReplicator?.Tick();
             }
@@ -444,6 +462,8 @@ namespace MbMultiplayer.Session
                 ClientSession client = _client;
                 Commands.ClientCommands.Attach(command => client.Send(command, Delivery.ReliableOrdered));
                 ClientEncounters.Attach(command => client.Send(command, Delivery.ReliableOrdered));
+                ClientCaptivity.Attach(command => client.Send(command, Delivery.ReliableOrdered));
+                ClientBattles.Attach(command => client.Send(command, Delivery.ReliableOrdered));
                 Trade.ClientInventory.Attach(command => client.Send(command, Delivery.ReliableOrdered));
                 Trade.ClientRecruitment.Attach(command => client.Send(command, Delivery.ReliableOrdered));
                 Armies.ClientArmy.Attach(command => client.Send(command, Delivery.ReliableOrdered));
@@ -458,6 +478,7 @@ namespace MbMultiplayer.Session
                 _stateApplier?.Tick();
                 Commands.ClientCommands.Tick();
                 ClientEncounters.Tick();
+                ClientBattles.ReportBusy();
                 Armies.ClientArmy.Tick();
             }
         }
@@ -502,10 +523,15 @@ namespace MbMultiplayer.Session
             _pendingWorld = null;
             _clientLoadStarted = false;
             RemoteMeetings.Clear();
+            RemoteBattles.Clear();
+            Commands.HostCommands.Clear();
+            RemoteCaptivity.Clear();
             RemotePlayers.Clear();
             HostClock.Reset();
             Commands.ClientCommands.Attach(null);
             ClientEncounters.Attach(null);
+            ClientCaptivity.Attach(null);
+            ClientBattles.Attach(null);
             Trade.ClientInventory.Attach(null);
             Trade.ClientRecruitment.Attach(null);
             Armies.ClientArmy.Attach(null);

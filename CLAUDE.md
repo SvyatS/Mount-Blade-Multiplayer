@@ -23,7 +23,7 @@ dotnet build MbMultiplayer.sln                 # Debug; сразу копиру�
 dotnet build MbMultiplayer.sln -c Release      # без Dev/ и Spikes/; после неё снова собрать Debug, иначе сценарии не запустятся
 dotnet test MbMultiplayer.sln
 .\scripts\check-targets.ps1 [-List]            # все ли члены игры на месте; без запуска игры, секунды
-.\scripts\run-scenario.ps1 move|trade|army|behaviors|soak|battle [-BirthAndDeath]   # две копии игры, 2–12 минут
+.\scripts\run-scenario.ps1 move|trade|army|behaviors|captive|hostile|soak|battle [-BirthAndDeath]   # две копии игры, 2–12 минут
 .\scripts\run-regression.ps1 [-BirthAndDeath] [-Only trade,army]             # всё подряд; перед коммитом этапа
 .\scripts\launch.ps1 -HostSave <сохранение>    # ручной запуск хоста
 .\scripts\launch.ps1 -Join 127.0.0.1:7777 -PlayerId test-returning -Name Aldric   # и клиента
@@ -37,7 +37,7 @@ python scripts\compare-game-versions.py .decompiled-1.4.8 .decompiled Type.Metho
 ## Логи
 - Мод: `Documents\Mount and Blade II Bannerlord\Logs\MbMultiplayer\mbmp-<время>-<pid>.log`.
 - Прогоны сценариев: `artifacts\runs\<время>-<сценарий>\` (`host.log`, `client.log`, `summary.txt`; при падении или зависании — `stacks-<pid>.txt`).
-- Метки: `[Targets]` цели патчей, `[Check]` рассинхрон, `[State]` общий канал, `[Repl]` позиции, `[Dev]` сценарии, `[Exception]` каждое новое исключение со стеком (большинство безвредны; при падении причина — последнее), `[Traffic]` на что уходят байты общего канала (раз в минуту), `[Clock]` кампания во время миссии хоста, `[Context]` сообщения игры от имени удалённого игрока.
+- Метки: `[Targets]` цели патчей, `[Check]` рассинхрон, `[State]` общий канал, `[Repl]` позиции, `[Dev]` сценарии, `[Exception]` каждое новое исключение со стеком (большинство безвредны; при падении причина — последнее), `[Traffic]` на что уходят байты общего канала (раз в минуту), `[Clock]` кампания во время миссии хоста, `[Context]` сообщения игры от имени удалённого игрока, `[Battles]` враждебные встречи и автобой, `[Captivity]` плен.
 
 ## Переменные `MBMP_*`
 Общие:
@@ -58,6 +58,7 @@ python scripts\compare-game-versions.py .decompiled-1.4.8 .decompiled Type.Metho
 | `MBMP_QUIT_AFTER` | выйти через N секунд |
 | `MBMP_QUIT_WHEN_DONE` | `1` — выйти после сценария (клиент) или после ухода последнего игрока (хост) |
 | `MBMP_SAVE_AS` | хост: сохранить сессию под этим именем, когда игрок вошёл |
+| `MBMP_PROTECT` | хост: ИИ не нападает на удалённых игроков (чтобы не мешал сценарию) |
 | `MBMP_TRY_SAVE` | клиент: попробовать сохранить (должно быть запрещено) |
 
 Сценарии (только Debug):
@@ -68,6 +69,8 @@ python scripts\compare-game-versions.py .decompiled-1.4.8 .decompiled Type.Metho
 | `MBMP_CLIENT_TRADE` | клиент | рынок, найм, ожидание, замок, караван |
 | `MBMP_DEV_ARMY` / `MBMP_CLIENT_ARMY` | хост / клиент | армия |
 | `MBMP_DEV_BEHAVIORS` / `MBMP_CLIENT_BEHAVIORS` | хост / клиент | состояние поведений |
+| `MBMP_DEV_CAPTIVE` / `MBMP_CLIENT_CAPTIVE` | хост / клиент | плен, выкуп, побег |
+| `MBMP_DEV_HOSTILE` / `MBMP_CLIENT_HOSTILE` | хост / клиент | встречи с враждебными отрядами, автобой |
 | `MBMP_CLIENT_SOAK` | клиент | N секунд только наблюдать за миром |
 | `MBMP_S6`, `MBMP_S6_SECONDS`, `MBMP_S6_RATE` | обе | спайк S6: сетевые бои на `100,250,500` агентов, длительность (60 с), частота состояний (20 Гц) |
 | `MBMP_S6_LAG`, `MBMP_S6_STEER` | клиент | S6: имитация задержки в мс (с разбросом и потерями); способ ведения агентов `0..4`, по одному на бой |

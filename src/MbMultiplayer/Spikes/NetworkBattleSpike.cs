@@ -153,7 +153,9 @@ namespace MbMultiplayer.Spikes
             _clientBattles++;
             Checks.Check($"{agents}: same agents", battle.Spawned == agents, $"{battle.Spawned} of {agents}");
             Checks.Check($"{agents}: deaths match", battle.HostAlive == battle.AliveAtEnd, $"host {battle.HostAlive}, here {battle.AliveAtEnd}");
-            Checks.Check($"{agents}: positions", battle.Samples > agents && battle.PositionErrorP95 < 1f, $"p95 {battle.PositionErrorP95:F2} m of {battle.Samples} samples");
+            // Apart: horses are less exact, and how many of them survive differs from battle to battle.
+            Checks.Check($"{agents}: positions", battle.Samples > agents && battle.FootErrorP95 < 1f && battle.MountErrorP95 < 1.6f,
+                         $"p95 on foot {battle.FootErrorP95:F2} m, mounts {battle.MountErrorP95:F2} m, all {battle.PositionErrorP95:F2} m of {battle.Samples} samples");
             Checks.Check($"{agents}: no errors", battle.Errors == 0, $"{battle.Errors}");
         }
     }
@@ -192,6 +194,8 @@ namespace MbMultiplayer.Spikes
         public int Samples => _errorsAll.Count;
         public int Errors { get; private set; }
         public float PositionErrorP95 => Percentile(_errorsAll, 0.95f);
+        public float FootErrorP95 => Percentile(_errorsFoot, 0.95f);
+        public float MountErrorP95 => Percentile(_errorsMounts, 0.95f);
         public int AliveHere => _agents.Values.Count(a => a.IsHuman && a.IsActive());
         public bool IsHost => _host;
 

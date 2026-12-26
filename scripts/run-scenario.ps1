@@ -13,7 +13,7 @@
   .\scripts\run-scenario.ps1 soak -BirthAndDeath
 #>
 param(
-    [Parameter(Mandatory)][ValidateSet('move', 'trade', 'army', 'behaviors', 'soak', 'battle')][string]$Scenario,
+    [Parameter(Mandatory)][ValidateSet('move', 'trade', 'army', 'behaviors', 'soak', 'battle', 'captive', 'hostile')][string]$Scenario,
     [string]$Save = 'mbmp-test-session',
     [string]$PlayerId = 'test-returning',
     [switch]$BirthAndDeath,
@@ -26,12 +26,14 @@ $gameLogs = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'Mount and B
 
 # Name in the "[Dev] SCENARIO" line, variables of each side, time limit in seconds from the start.
 $definitions = @{
-    move      = @{ Name = 'Move';      Limit = 540; Host = @{ MBMP_HOST_TIME = 'fast' }; Client = @{ MBMP_CLIENT_MOVE = '1' } }
-    trade     = @{ Name = 'Trade';     Limit = 600; Host = @{ MBMP_HOST_TIME = 'fast' }; Client = @{ MBMP_CLIENT_TRADE = '1' } }
-    army      = @{ Name = 'Army';      Limit = 540; Host = @{ MBMP_HOST_TIME = 'fast'; MBMP_DEV_ARMY = '1' }; Client = @{ MBMP_CLIENT_ARMY = '1' } }
+    move      = @{ Name = 'Move';      Limit = 540; Host = @{ MBMP_HOST_TIME = 'fast'; MBMP_PROTECT = '1' }; Client = @{ MBMP_CLIENT_MOVE = '1' } }
+    trade     = @{ Name = 'Trade';     Limit = 600; Host = @{ MBMP_HOST_TIME = 'fast'; MBMP_PROTECT = '1' }; Client = @{ MBMP_CLIENT_TRADE = '1' } }
+    army      = @{ Name = 'Army';      Limit = 540; Host = @{ MBMP_HOST_TIME = 'fast'; MBMP_DEV_ARMY = '1'; MBMP_PROTECT = '1' }; Client = @{ MBMP_CLIENT_ARMY = '1' } }
     # No MBMP_HOST_TIME: the host sits in a menu and its clock must run by itself (HostClock).
-    behaviors = @{ Name = 'Behaviors'; Limit = 540; Host = @{ MBMP_DEV_BEHAVIORS = '1' }; Client = @{ MBMP_CLIENT_BEHAVIORS = '1' } }
+    behaviors = @{ Name = 'Behaviors'; Limit = 540; Host = @{ MBMP_DEV_BEHAVIORS = '1'; MBMP_PROTECT = '1' }; Client = @{ MBMP_CLIENT_BEHAVIORS = '1' } }
     soak      = @{ Name = 'Soak';      Limit = 900; Host = @{ MBMP_HOST_TIME = 'fast' }; Client = @{ MBMP_CLIENT_SOAK = '600' } }
+    captive   = @{ Name = 'Captive';   Limit = 480; Host = @{ MBMP_HOST_TIME = 'play'; MBMP_DEV_CAPTIVE = '1' }; Client = @{ MBMP_CLIENT_CAPTIVE = '1' } }
+    hostile   = @{ Name = 'Hostile';   Limit = 600; Host = @{ MBMP_HOST_TIME = 'play'; MBMP_DEV_HOSTILE = '1' }; Client = @{ MBMP_CLIENT_HOSTILE = '1' } }
     # Spike S6: network battles of three sizes; the host's campaign keeps running meanwhile (HostClock).
     battle    = @{ Name = 'Battle';    Limit = 600; Host = @{ MBMP_S6 = '100,250,500' }; Client = @{ MBMP_S6 = '100,250,500' } }
 }
