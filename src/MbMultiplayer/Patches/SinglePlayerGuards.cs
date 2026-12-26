@@ -1,4 +1,5 @@
 using HarmonyLib;
+using MbMultiplayer.Diagnostics;
 using MbMultiplayer.Session;
 using System;
 using System.Collections.Generic;
@@ -62,8 +63,10 @@ namespace MbMultiplayer.Patches
         private const string Models = "TaleWorlds.CampaignSystem.GameComponents.";
         private const string Core = "TaleWorlds.CampaignSystem.";
 
-        public static void Apply(Harmony harmony)
+        /// <summary>Finds the methods to guard, without patching them.</summary>
+        public static void Register()
         {
+            if (Guards.Count > 0) return;
             // 1. Armies (M2.1b): an army led by a remote player follows the player's rules — no AI
             // gathering, cohesion boosts or dispersal, the player's cohesion loss and influence costs,
             // no influence charged per party joining (the player paid in the army screen).
@@ -107,9 +110,26 @@ namespace MbMultiplayer.Patches
             Add(Behaviors + "DisbandPartyCampaignBehavior", "OnPartyDisbandStarted", Mode.AsPlayer, PartyOfPlayerClan(0));
             Add(Behaviors + "CharacterDevelopmentCampaignBehavior", "ShouldDevelopCharacterStats", Mode.Skip, PlayerHero(0));
 
+            // 1.5: daily free skill XP for every hero but the player; parties chasing a player call it
+            // off when the player's clan changes sides.
+            Add(Behaviors + "HeroDailyXpCampaignBehavior", "IsEligibleForDailyXp", Mode.Skip, PlayerHero(0));
+            Add(Behaviors + "AiBehaviors.AiPartyThinkBehavior", "OnClanChangedKingdom", Mode.AsPlayer, ClanOfPlayer(0));
+
             // 6. Marriage: the AI does not marry off a player's clan members.
             Add(Behaviors + "RomanceCampaignBehavior", "IsClanSuitableForNpcMarriage", Mode.Skip, ClanOfPlayer(0));
 
+            // Death (R8): until a remote player can choose an heir (M3), their hero does not die of old age,
+            // in labor or of battle wounds. The game would hand the clan to the AI. Every such death asks this method.
+            Add(Core + "Hero", "CanDie", Mode.Skip, ThisPlayerHero());
+
+            // Children: a player's child joins the player's clan and culture, whichever parent the player is.
+            Add(Core + "HeroCreator", "DeliverOffSpring", Mode.AsPlayer, Either(PlayerHero(0), PlayerHero(1)));
+            Add(Models + "DefaultPregnancyModel", "GetDailyChanceOfPregnancyForHero", Mode.AsPlayer, Either(PlayerHero(0), Arg(0, SpouseOfPlayer)));
+        }
+
+        public static void Apply(Harmony harmony)
+        {
+            Register();
             int patched = 0;
             // Diagnostics: MBMP_GUARDS_MAX=n patches only the first n guards (bisecting a faulty one).
             int max = int.TryParse(Environment.GetEnvironmentVariable("MBMP_GUARDS_MAX"), out int n) ? n : int.MaxValue;
@@ -135,6 +155,7 @@ namespace MbMultiplayer.Patches
                 }
                 catch (Exception ex)
                 {
+                    GameApi.Record("guard", pair.Value.Name, false);
                     ModLog.Error($"[Guards] Could not patch {pair.Value.Name}", ex);
                     Guards.Remove(pair.Key);
                 }
@@ -144,13 +165,9 @@ namespace MbMultiplayer.Patches
 
         private static void Add(string typeName, string method, Mode mode, Owner owner)
         {
-            Type type = AccessTools.TypeByName(typeName);
-            MethodInfo target = type == null ? null : AccessTools.Method(type, method);
-            if (target == null)
-            {
-                ModLog.Error($"[Guards] {typeName}.{method} not found (game version?)");
-                return;
-            }
+            Type type = GameApi.Type(typeName);
+            MethodInfo target = GameApi.Method(type, method);
+            if (target == null) return;
             Targets[Key(target)] = target;
             Guards[Key(target)] = new Guard { Name = type.Name + "." + method, Mode = mode, Owner = owner };
         }
@@ -237,6 +254,16 @@ namespace MbMultiplayer.Patches
         private static Owner ClanOfPlayer(int i) => Arg(i, o => RemotePlayers.PlayerOfClan(o as Clan));
 
         private static Owner PlayerHero(int i) => Arg(i, o => RemotePlayers.IsRemoteHero(o as Hero) ? (Hero)o : null);
+
+        private static Hero SpouseOfPlayer(object o)
+        {
+            Hero spouse = (o as Hero)?.Spouse;
+            return RemotePlayers.IsRemoteHero(spouse) ? spouse : null;
+        }
+
+        /// <summary>A Hero instance method: the hero is a remote player's.</summary>
+        private static Owner ThisPlayerHero() =>
+            new Owner { Find = (self, a, b) => RemotePlayers.IsRemoteHero(self as Hero) ? (Hero)self : null };
 
         private static Owner HeroOfPlayerClan(int i) => Arg(i, o => RemotePlayers.PlayerOfClan((o as Hero)?.Clan));
 

@@ -1,5 +1,6 @@
 using MbMultiplayer.Core.Protocol;
 using MbMultiplayer.Core.Replication;
+using MbMultiplayer.Diagnostics;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -16,6 +17,7 @@ namespace MbMultiplayer.Replication
     /// Client side of M2 replication: applies the host's clock and party positions every frame and
     /// computes this player's own fog of war (party visibility around the local main party).
     /// </summary>
+    [UsesGameApi]
     internal sealed class ClientReplicator
     {
         private const double VisibilityInterval = 0.25;
@@ -23,14 +25,14 @@ namespace MbMultiplayer.Replication
         private ClientPartyView _view;
         private readonly Dictionary<uint, MobileParty> _parties = new Dictionary<uint, MobileParty>();
         private readonly HashSet<uint> _unknownIds = new HashSet<uint>();
-        private readonly HashSet<MobileParty> _visible = new HashSet<MobileParty>();
         private readonly Stopwatch _clock = Stopwatch.StartNew();
         private double _nextVisibility;
         private double _lastReindex;
         private double _nextPrune;
 
-        private static readonly MethodInfo BearingSetter =
-            typeof(MobileParty).GetProperty("Bearing", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic).GetSetMethod(true);
+        private static readonly MethodInfo BearingSetter = GameApi.Setter(typeof(MobileParty), "Bearing");
+        private static readonly FieldInfo TickData = GameApi.Field(typeof(Campaign), "_tickData");
+        private static readonly MethodInfo GameUpdateVisibility = GameApi.Method(TickData?.FieldType, "UpdateVisibilitiesAroundMainParty");
         private long _snapshots, _entries;
 
         public void OnMessage(IMessage message)
@@ -138,34 +140,14 @@ namespace MbMultiplayer.Replication
             }
         }
 
-        /// <summary>Same rule as CampaignTickCacheDataStore.UpdateVisibilitiesAroundMainParty, which no longer runs here.</summary>
+        /// <summary>
+        /// Fog of war around the local main party (parties, settlements, wreckages) by the game's own
+        /// rule, which it runs from Campaign.RealTick; that does not run on a client.
+        /// </summary>
         private void UpdateVisibility()
         {
-            MobileParty main = MobileParty.MainParty;
-            if (main == null || !main.Position.IsValid()) return;
-
-            float seeingRange = main.SeeingRange;
-            float searchRange = Campaign.Current.Models.MapVisibilityModel.MaximumSeeingRange() + 5f;
-            var seen = new HashSet<MobileParty>();
-
-            LocatableSearchData<MobileParty> data = MobileParty.StartFindingLocatablesAroundPosition(main.Position.ToVec2(), searchRange);
-            for (MobileParty party = MobileParty.FindNextLocatable(ref data); party != null; party = MobileParty.FindNextLocatable(ref data))
-            {
-                if (party.IsMilitia || party.IsGarrison) continue;
-                party.Party.UpdateVisibilityAndInspected(main.Position, seeingRange);
-                seen.Add(party);
-            }
-
-            // Parties that left the search area are out of sight.
-            foreach (MobileParty party in _visible)
-            {
-                if (!seen.Contains(party) && party != main && party.IsVisible)
-                {
-                    party.IsVisible = false;
-                }
-            }
-            _visible.Clear();
-            _visible.UnionWith(seen);
+            if (MobileParty.MainParty == null) return;
+            GameUpdateVisibility.Invoke(TickData.GetValue(Campaign.Current), null);
         }
 
         private void CheckDigest(StateDigest digest)

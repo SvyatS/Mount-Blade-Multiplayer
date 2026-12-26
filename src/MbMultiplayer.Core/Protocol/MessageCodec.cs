@@ -40,6 +40,12 @@ namespace MbMultiplayer.Core.Protocol
             [MessageType.PartyMeeting] = () => new Commands.PartyMeeting(),
             [MessageType.RecruitCommand] = () => new Commands.RecruitCommand(),
             [MessageType.ArmyCommand] = () => new Commands.ArmyCommand(),
+            [MessageType.BattleBegin] = () => new Battle.BattleBegin(),
+            [MessageType.BattleSpawn] = () => new Battle.BattleSpawn(),
+            [MessageType.BattleReady] = () => new Battle.BattleReady(),
+            [MessageType.BattleStates] = () => new Battle.BattleStates(),
+            [MessageType.BattleAgentRemoved] = () => new Battle.BattleAgentRemoved(),
+            [MessageType.BattleEnd] = () => new Battle.BattleEnd(),
         };
 
         public static void Register(MessageType type, Func<IMessage> factory)

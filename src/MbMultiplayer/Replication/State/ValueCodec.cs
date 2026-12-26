@@ -403,6 +403,80 @@ namespace MbMultiplayer.Replication.State
             }
         }
 
+        /// <summary>Arrays and dictionaries can be changed element by element; a list's elements move.</summary>
+        public bool HasStableElements => Kind == ContainerType.Array || Kind == ContainerType.Dictionary;
+
+        /// <summary>
+        /// One number per element for finding the changed ones: arrays the values, dictionaries the
+        /// values too, with <paramref name="keys"/> telling whether the same keys are still there.
+        /// </summary>
+        public ulong[] ValueHashes(object container, IRefHasher refs, out ulong keys)
+        {
+            var hashes = new ulong[Count(container)];
+            keys = Fnv.Offset;
+            int i = 0;
+            if (Kind == ContainerType.Dictionary)
+            {
+                foreach (DictionaryEntry e in (IDictionary)container)
+                {
+                    keys = Fnv.Mix(keys, _key.Hash(e.Key, refs));
+                    hashes[i++] = _value.Hash(e.Value, refs);
+                }
+            }
+            else
+            {
+                foreach (object item in (IEnumerable)container) hashes[i++] = _element.Hash(item, refs);
+            }
+            return hashes;
+        }
+
+        /// <summary>Writes the elements at these positions (ascending).</summary>
+        public void WriteElements(NetDataWriter w, object container, List<int> positions, IRefEncoder refs, NetWriterAdapter adapter)
+        {
+            w.PutVarUInt((uint)positions.Count);
+            if (Kind == ContainerType.Array)
+            {
+                var array = (Array)container;
+                foreach (int position in positions)
+                {
+                    w.PutVarUInt((uint)position);
+                    _element.Write(w, array.GetValue(position), refs, adapter);
+                }
+                return;
+            }
+            int i = 0, next = 0;
+            foreach (DictionaryEntry e in (IDictionary)container)
+            {
+                if (next == positions.Count) break;
+                if (i++ != positions[next]) continue;
+                next++;
+                _key.Write(w, e.Key, refs, adapter);
+                _value.Write(w, e.Value, refs, adapter);
+            }
+        }
+
+        public void ReadElements(NetDataReader r, object container, IRefDecoder refs, NetReaderAdapter adapter)
+        {
+            int count = (int)r.GetVarUInt();
+            for (int i = 0; i < count; i++)
+            {
+                if (Kind == ContainerType.Array)
+                {
+                    int position = (int)r.GetVarUInt();
+                    object item = _element.Read(r, refs, adapter);
+                    var array = (Array)container;
+                    // A shorter local array has diverged; the desync check repairs it.
+                    if (position < array.Length) array.SetValue(item, position);
+                }
+                else
+                {
+                    object key = _key.Read(r, refs, adapter);
+                    object value = _value.Read(r, refs, adapter);
+                    if (key != null) ((IDictionary)container)[key] = value;
+                }
+            }
+        }
+
         /// <summary>Creates an empty container like the loader does (ContainerHeaderLoadData.CreateObject).</summary>
         public object Create(int arrayLength)
         {

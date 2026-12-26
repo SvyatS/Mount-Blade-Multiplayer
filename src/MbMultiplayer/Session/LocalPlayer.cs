@@ -10,7 +10,7 @@ namespace MbMultiplayer.Session
     /// <summary>Identity and version info of this game instance.</summary>
     internal static class LocalPlayer
     {
-        public const string ModVersion = "v0.0.1";
+        public const string ModVersion = "v0.0.2";
 
         private static string _playerId;
 

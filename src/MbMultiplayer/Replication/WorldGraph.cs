@@ -1,3 +1,4 @@
+using MbMultiplayer.Diagnostics;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -16,9 +17,10 @@ namespace MbMultiplayer.Replication
     /// order and the loader recreates them in it, so host (right after capturing) and client (right
     /// after loading) get the same numbering — the basis for addressing objects over the network.
     /// </summary>
+    [UsesGameApi]
     internal sealed class WorldGraph
     {
-        private const BindingFlags Any = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+        private static readonly FieldInfo DefinitionContextField = GameApi.Field(typeof(SaveManager), "_definitionContext");
 
         public List<object> Objects { get; private set; }
         public List<object> Containers { get; private set; }
@@ -28,7 +30,7 @@ namespace MbMultiplayer.Replication
         {
             get
             {
-                FieldInfo field = typeof(SaveManager).GetField("_definitionContext", Any);
+                FieldInfo field = DefinitionContextField;
                 if (field.GetValue(null) == null)
                 {
                     SaveManager.InitializeGlobalDefinitionContext();
@@ -37,15 +39,11 @@ namespace MbMultiplayer.Replication
             }
         }
 
-        private static readonly Assembly SaveSystem = typeof(SaveManager).Assembly;
-        private static readonly MethodInfo IsContainerMethod = SaveSystem.GetType("TaleWorlds.SaveSystem.TypeExtensions")
-            .GetMethods(Any).First(m => m.Name == "IsContainer" && m.GetParameters().Length == 2);
-        private static readonly MethodInfo ObjectChildren = SaveSystem.GetType("TaleWorlds.SaveSystem.Save.ObjectSaveData")
-            .GetMethods(Any).First(m => m.Name == "GetChildObjects" && m.GetParameters().Length == 4);
-        private static readonly MethodInfo ContainerChildren = SaveSystem.GetType("TaleWorlds.SaveSystem.Save.ContainerSaveData")
-            .GetMethods(Any).First(m => m.Name == "GetChildObjects" && m.GetParameters().Length == 5);
-        private static readonly MethodInfo GetClassDefinition = typeof(DefinitionContext).GetMethod("GetClassDefinition", Any);
-        private static readonly MethodInfo GetContainerDefinition = typeof(DefinitionContext).GetMethod("GetContainerDefinition", Any);
+        private static readonly MethodInfo IsContainerMethod = GameApi.Overload(GameApi.Type("TaleWorlds.SaveSystem.TypeExtensions"), "IsContainer", 2);
+        private static readonly MethodInfo ObjectChildren = GameApi.Overload(GameApi.Type("TaleWorlds.SaveSystem.Save.ObjectSaveData"), "GetChildObjects", 4);
+        private static readonly MethodInfo ContainerChildren = GameApi.Overload(GameApi.Type("TaleWorlds.SaveSystem.Save.ContainerSaveData"), "GetChildObjects", 5);
+        private static readonly MethodInfo GetClassDefinition = GameApi.Method(typeof(DefinitionContext), "GetClassDefinition");
+        private static readonly MethodInfo GetContainerDefinition = GameApi.Method(typeof(DefinitionContext), "GetContainerDefinition");
 
         /// <summary>
         /// Save-time artefacts: campaign behaviors dump their state into BehaviorSaveData objects when
@@ -119,9 +117,24 @@ namespace MbMultiplayer.Replication
             }
             foreach (object c in Containers)
             {
-                hash = Fnv(hash, c.GetType().FullName);
+                // MBList is a List: the game loads some lists as the one and creates them as the other
+                // (1.5.7: MapTrackerManager), which does not change the numbering.
+                hash = Fnv(hash, c.GetType().FullName.Replace("TaleWorlds.Library.MBList`1", "System.Collections.Generic.List`1"));
             }
             return hash;
+        }
+
+        /// <summary>
+        /// MBMP_DUMP_GRAPH=1: writes the numbering next to the log ("{log}.{label}.graph.txt"), to find
+        /// where host and client differ when their signatures do.
+        /// </summary>
+        public void DumpIfAsked(string label)
+        {
+            if (Environment.GetEnvironmentVariable("MBMP_DUMP_GRAPH") != "1") return;
+            IEnumerable<string> objects = Objects.Select((o, i) => $"o{i} {o.GetType().FullName}" +
+                (o is MBObjectBase mb ? $" {mb.Id.InternalValue:X8} {mb.StringId}" : ""));
+            IEnumerable<string> containers = Containers.Select((c, i) => $"c{i} {c.GetType()} {(c as System.Collections.ICollection)?.Count}");
+            System.IO.File.WriteAllLines(ModLog.FilePath + "." + label.Replace(' ', '-') + ".graph.txt", objects.Concat(containers));
         }
 
         public string Describe() =>

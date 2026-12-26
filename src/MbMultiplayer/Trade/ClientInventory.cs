@@ -1,3 +1,4 @@
+using MbMultiplayer.Diagnostics;
 using HarmonyLib;
 using Helpers;
 using MbMultiplayer.Core.Commands;
@@ -30,6 +31,7 @@ namespace MbMultiplayer.Trade
     /// as do the town's market data and the heroes' equipment (changed in place). While the screen is
     /// open the client holds back replicated state (CoopSession), so nothing else touches them.
     /// </summary>
+    [UsesGameApi]
     internal static class ClientInventory
     {
         private sealed class Session
@@ -49,11 +51,11 @@ namespace MbMultiplayer.Trade
             }
         }
 
-        private static readonly FieldInfo RosterData = AccessTools.Field(typeof(ItemRoster), "_data");
-        private static readonly FieldInfo RosterCount = AccessTools.Field(typeof(ItemRoster), "_count");
-        private static readonly MethodInfo RosterStats = AccessTools.Method(typeof(ItemRoster), "CalculateCachedStats");
-        private static readonly FieldInfo MarketItems = AccessTools.Field(typeof(TownMarketData), "_itemDict");
-        private static readonly FieldInfo AcceptsOffer = AccessTools.Field(typeof(InventoryLogic), "_playerAcceptsTraderOffer");
+        private static readonly FieldInfo RosterData = GameApi.Field(typeof(ItemRoster), "_data");
+        private static readonly FieldInfo RosterCount = GameApi.Field(typeof(ItemRoster), "_count");
+        private static readonly MethodInfo RosterStats = GameApi.Method(typeof(ItemRoster), "CalculateCachedStats");
+        private static readonly FieldInfo MarketItems = GameApi.Field(typeof(TownMarketData), "_itemDict");
+        private static readonly FieldInfo AcceptsOffer = GameApi.Field(typeof(InventoryLogic), "_playerAcceptsTraderOffer");
 
         private sealed class RosterState
         {

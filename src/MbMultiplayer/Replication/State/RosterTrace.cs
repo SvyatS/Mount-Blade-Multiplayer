@@ -1,3 +1,4 @@
+using MbMultiplayer.Diagnostics;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
@@ -13,6 +14,7 @@ namespace MbMultiplayer.Replication.State
     /// path that wrote it, the frame and what it held. When the client reports the error, the host
     /// logs that roster's history.
     /// </summary>
+    [UsesGameApi]
     internal static class RosterTrace
     {
         private const int Depth = 16;
@@ -26,8 +28,8 @@ namespace MbMultiplayer.Replication.State
 
         public static int Frame;
 
-        private static readonly FieldInfo TroopData = typeof(TroopRoster).GetField("data", BindingFlags.Instance | BindingFlags.NonPublic);
-        private static readonly FieldInfo ItemData = typeof(ItemRoster).GetField("_data", BindingFlags.Instance | BindingFlags.NonPublic);
+        private static readonly FieldInfo TroopData = GameApi.Field(typeof(TroopRoster), "data");
+        private static readonly FieldInfo ItemData = GameApi.Field(typeof(ItemRoster), "_data");
 
         private static readonly Dictionary<object, Queue<string>> History = new Dictionary<object, Queue<string>>(ReferenceComparer.Instance);
         private static readonly Dictionary<object, object> RosterOfArray = new Dictionary<object, object>(ReferenceComparer.Instance);

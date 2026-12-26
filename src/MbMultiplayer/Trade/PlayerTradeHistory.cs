@@ -1,3 +1,4 @@
+using MbMultiplayer.Diagnostics;
 using HarmonyLib;
 using MbMultiplayer.Session;
 using System;
@@ -16,10 +17,11 @@ namespace MbMultiplayer.Trade
     /// the host's stays in the behavior, a remote player's is kept in CoopPlayersBehavior and swapped
     /// in while the behavior handles that player's exchange.
     /// </summary>
+    [UsesGameApi]
     internal static class PlayerTradeHistory
     {
-        private static readonly FieldInfo History = AccessTools.Field(typeof(TradeSkillCampaignBehavior), "ItemsTradeData");
-        private static readonly MethodInfo OnExchange = AccessTools.Method(typeof(TradeSkillCampaignBehavior), "PlayerInventoryUpdated");
+        private static readonly FieldInfo History = GameApi.Field(typeof(TradeSkillCampaignBehavior), "ItemsTradeData");
+        private static readonly MethodInfo OnExchange = GameApi.Method(typeof(TradeSkillCampaignBehavior), "PlayerInventoryUpdated");
 
         /// <summary>
         /// The Trade skill's handling of an exchange by <paramref name="player"/>: their own purchase

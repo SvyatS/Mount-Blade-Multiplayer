@@ -1,3 +1,4 @@
+using MbMultiplayer.Diagnostics;
 using HarmonyLib;
 using MbMultiplayer.Session;
 using System;
@@ -22,16 +23,17 @@ namespace MbMultiplayer.Patches
     /// the world chose a new objective while the host sat in a menu. The host runs those too, first,
     /// as Campaign.Tick would (CampaignTime.DeltaTime still holds the skipped tick's time).
     /// </summary>
+    [UsesGameApi]
     [HarmonyPatch(typeof(Campaign))]
     internal static class HostAiTickPatches
     {
-        private static readonly AccessTools.FieldRef<Campaign, float> Dt = AccessTools.FieldRefAccess<Campaign, float>("_dt");
+        private static readonly AccessTools.FieldRef<Campaign, float> Dt = GameApi.FieldRef<Campaign, float>("_dt");
         private static readonly Action<Campaign, float> PartiesThink =
-            AccessTools.MethodDelegate<Action<Campaign, float>>(AccessTools.Method(typeof(Campaign), "PartiesThink"));
+            GameApi.Delegate<Action<Campaign, float>>(GameApi.Method(typeof(Campaign), "PartiesThink"));
         private static readonly AccessTools.FieldRef<Campaign, CampaignPeriodicEventManager> PeriodicEvents =
-            AccessTools.FieldRefAccess<Campaign, CampaignPeriodicEventManager>("_campaignPeriodicEventManager");
+            GameApi.FieldRef<Campaign, CampaignPeriodicEventManager>("_campaignPeriodicEventManager");
         private static readonly Action<CampaignPeriodicEventManager> TickPartialHourlyAi =
-            AccessTools.MethodDelegate<Action<CampaignPeriodicEventManager>>(AccessTools.Method(typeof(CampaignPeriodicEventManager), "TickPartialHourlyAi"));
+            GameApi.Delegate<Action<CampaignPeriodicEventManager>>(GameApi.Method(typeof(CampaignPeriodicEventManager), "TickPartialHourlyAi"));
 
         private static int _tick = -1, _thoughtTick = -1, _decidedTick = -1;
         private static float _tickDt;

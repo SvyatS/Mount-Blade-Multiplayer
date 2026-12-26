@@ -1,3 +1,4 @@
+using MbMultiplayer.Diagnostics;
 using SandBox;
 using System;
 using System.IO;
@@ -17,12 +18,13 @@ namespace MbMultiplayer.Session
     /// Turns the running campaign into bytes (host) and starts a game from such bytes (client),
     /// using the game's own save system with an in-memory driver.
     /// </summary>
+    [UsesGameApi]
     internal static class WorldSnapshot
     {
         private const string SnapshotName = "mbmp-world";
 
         private static readonly MethodInfo BuildMetaData =
-            typeof(MBSaveLoad).GetMethod("GetSaveMetaData", BindingFlags.NonPublic | BindingFlags.Static);
+            GameApi.Method(typeof(MBSaveLoad), "GetSaveMetaData");
 
         /// <summary>
         /// Must run on the main thread while the campaign map is active. Also returns the world graph
@@ -60,6 +62,7 @@ namespace MbMultiplayer.Session
             {
                 var graph = Replication.WorldGraph.Collect(Game.Current);
                 ModLog.Info($"[World] Graph ({label}): {graph.Describe()}");
+                graph.DumpIfAsked(label);
                 return graph;
             }
             catch (Exception ex)

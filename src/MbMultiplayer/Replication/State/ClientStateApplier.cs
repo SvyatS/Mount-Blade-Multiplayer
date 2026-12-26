@@ -1,3 +1,4 @@
+using MbMultiplayer.Diagnostics;
 using LiteNetLib.Utils;
 using MbMultiplayer.Core.Protocol;
 using MbMultiplayer.Core.Replication;
@@ -13,6 +14,7 @@ namespace MbMultiplayer.Replication.State
     /// after loading (identical to the host's capture, S5); batches create objects and set members
     /// and container contents in that numbering.
     /// </summary>
+    [UsesGameApi]
     internal sealed class ClientStateApplier : IRefDecoder, IRefHasher
     {
         private readonly List<object> _objects;
@@ -139,9 +141,11 @@ namespace MbMultiplayer.Replication.State
         private long _batches, _ops, _bytes, _errors;
 
         public long ObjectsCreated { get; private set; }
+        public long ObjectsAdopted { get; private set; }
 
         public ClientStateApplier(WorldGraph graph)
         {
+            GameObjects.Reset();
             _objects = new List<object>(graph.Objects);
             _containers = new List<object>(graph.Containers);
             for (int i = 0; i < _objects.Count; i++) _objectIds[_objects[i]] = i;
@@ -150,8 +154,8 @@ namespace MbMultiplayer.Replication.State
         }
 
         public string Stats =>
-            $"{_batches} batches, {_ops} ops, {_bytes / 1024.0:F1} KB, {ObjectsCreated} objects created, {PartiesRemoved} parties removed, {_errors} errors, {CheckStats}, " +
-            $"space {_objects.Count}/{_containers.Count}; {BehaviorStats}";
+            $"{_batches} batches, {_ops} ops, {_bytes / 1024.0:F1} KB, {ObjectsCreated} objects created, {ObjectsAdopted} found in the game data, {PartiesRemoved} parties removed, {_errors} errors, {CheckStats}, " +
+            $"space {_objects.Count}/{_containers.Count}; {DerivedLists.Stats}; {BehaviorStats}";
 
         public void Apply(StateBatch batch)
         {
@@ -168,6 +172,7 @@ namespace MbMultiplayer.Replication.State
             var adapter = new NetReaderAdapter(reader);
             _createdThisBatch.Clear();
             var partiesBefore = new HashSet<TaleWorlds.CampaignSystem.Party.MobileParty>(TaleWorlds.CampaignSystem.Party.MobileParty.All);
+            var wreckagesBefore = TaleWorlds.CampaignSystem.Campaign.Current.Wreckages.ToList();
 
             try
             {
@@ -183,6 +188,7 @@ namespace MbMultiplayer.Replication.State
                         case StateOps.CreateContainer: CreateContainer(reader, adapter); break;
                         case StateOps.SetMembers: SetMembers(reader, adapter); break;
                         case StateOps.SetContainer: SetContainer(reader, adapter); break;
+                        case StateOps.SetElements: SetElements(reader, adapter); break;
                         case StateOps.SetBehavior: SetBehavior(reader, adapter); break;
                         default: throw new ProtocolException($"unknown state op {op}");
                     }
@@ -207,18 +213,25 @@ namespace MbMultiplayer.Replication.State
             // Behavior records last: the containers they reference are filled by now.
             Diagnostics.Watchdog.Step = $"apply {_pendingBehaviors.Count} behaviors of batch {batch.Sequence}";
             ApplyBehaviors();
+            GameObjects.FinishCrafted(_createdThisBatch);
             partiesBefore.ExceptWith(TaleWorlds.CampaignSystem.Party.MobileParty.All);
             if (partiesBefore.Count > 0)
             {
                 PartiesRemoved += partiesBefore.Count;
                 Materializer.RemoveDestroyed(partiesBefore);
             }
+            if (wreckagesBefore.Count > 0)
+            {
+                Materializer.RemoveDestroyed(wreckagesBefore.Except(TaleWorlds.CampaignSystem.Campaign.Current.Wreckages));
+            }
+            Diagnostics.Watchdog.Step = $"derived lists of batch {batch.Sequence}";
+            DerivedLists.Update();
+            BattleIcons.Update();
         }
 
         private readonly List<object> _createdThisBatch = new List<object>();
         private readonly HashSet<object> _touchedThisBatch = new HashSet<object>(ReferenceComparer.Instance);
         private readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
-        private double _nextRosterRefresh;
 
         public void Tick()
         {
@@ -227,9 +240,9 @@ namespace MbMultiplayer.Replication.State
         // Roster element arrays are containers; a change to only the numbers in them never touches the
         // roster object, so map array → roster to refresh the right roster's caches.
         private static readonly System.Reflection.FieldInfo TroopRosterData =
-            typeof(TaleWorlds.CampaignSystem.Roster.TroopRoster).GetField("data", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            GameApi.Field(typeof(TaleWorlds.CampaignSystem.Roster.TroopRoster), "data");
         private static readonly System.Reflection.FieldInfo ItemRosterData =
-            typeof(TaleWorlds.CampaignSystem.Roster.ItemRoster).GetField("_data", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            GameApi.Field(typeof(TaleWorlds.CampaignSystem.Roster.ItemRoster), "_data");
         private readonly Dictionary<object, object> _rosterOfArray = new Dictionary<object, object>(ReferenceComparer.Instance);
 
         private void IndexRoster(object obj)
@@ -325,7 +338,29 @@ namespace MbMultiplayer.Replication.State
         {
             int id = (int)r.GetVarUInt();
             Type type = ReadType(adapter);
-            object created = ClassInfo.For(type).CreateUninitialized();
+            object created = null;
+            if (typeof(TaleWorlds.ObjectSystem.MBObjectBase).IsAssignableFrom(type))
+            {
+                string stringId = r.GetString();
+                var guid = new TaleWorlds.ObjectSystem.MBGUID(r.GetUInt());
+                // Defined by the game's data files and loaded here, but not in the world until now.
+                TaleWorlds.ObjectSystem.MBObjectBase known = GameObjects.Find(type, stringId);
+                if (known != null && !_objectIds.ContainsKey(known))
+                {
+                    GameObjects.SetId(known, guid);
+                    Place(_objects, id, known);
+                    _objectIds[known] = id;
+                    ObjectsAdopted++;
+                    return;
+                }
+                // The identity first: hash codes of game objects come from it, and containers of this
+                // batch may be filled before the object's members are set.
+                var fresh = (TaleWorlds.ObjectSystem.MBObjectBase)ClassInfo.For(type).CreateUninitialized();
+                fresh.StringId = stringId;
+                GameObjects.SetId(fresh, guid);
+                created = fresh;
+            }
+            created = created ?? ClassInfo.For(type).CreateUninitialized();
             Place(_objects, id, created);
             _objectIds[created] = id;
             _createdThisBatch.Add(created);
@@ -488,6 +523,13 @@ namespace MbMultiplayer.Replication.State
                 _containerIds.Remove(container);
                 _containerIds[result] = id;
             }
+            if (_rosterOfArray.TryGetValue(container, out object roster)) _touchedThisBatch.Add(roster);
+        }
+
+        private void SetElements(NetDataReader r, NetReaderAdapter adapter)
+        {
+            object container = Container((int)r.GetVarUInt());
+            ContainerInfo.For(container.GetType()).ReadElements(r, container, this, adapter);
             if (_rosterOfArray.TryGetValue(container, out object roster)) _touchedThisBatch.Add(roster);
         }
 

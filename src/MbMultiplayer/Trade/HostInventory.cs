@@ -1,3 +1,4 @@
+using MbMultiplayer.Diagnostics;
 using HarmonyLib;
 using Helpers;
 using MbMultiplayer.Core.Commands;
@@ -29,6 +30,7 @@ namespace MbMultiplayer.Trade
     /// PlayerEncounter), which on the host is the host's own. While replaying, <see cref="Current"/>
     /// supplies the remote player's instead (InventoryPatches).
     /// </summary>
+    [UsesGameApi]
     internal static class HostInventory
     {
         internal sealed class Replay
@@ -42,7 +44,7 @@ namespace MbMultiplayer.Trade
         public static Replay Current { get; private set; }
 
         private static readonly Func<IMarketData> PlayerMarketData =
-            AccessTools.MethodDelegate<Func<IMarketData>>(AccessTools.Method(typeof(InventoryScreenHelper), "GetCurrentMarketDataForPlayer"));
+            GameApi.Delegate<Func<IMarketData>>(GameApi.Method(typeof(InventoryScreenHelper), "GetCurrentMarketDataForPlayer"));
 
         private const int MaxAmount = 100000;
 

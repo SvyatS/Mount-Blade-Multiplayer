@@ -1,3 +1,4 @@
+using MbMultiplayer.Diagnostics;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -8,21 +9,18 @@ using TaleWorlds.SaveSystem.Definition;
 namespace MbMultiplayer.Replication.State
 {
     /// <summary>Reflection access to the internal parts of the game's save-system metadata.</summary>
+    [UsesGameApi]
     internal static class SaveSystemAccess
     {
-        private const BindingFlags Any = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+        private static readonly MethodInfo GetTypeDefinitionMethod = GameApi.Method(typeof(DefinitionContext), "GetTypeDefinition");
+        private static readonly MethodInfo GetClassDefinitionMethod = GameApi.Method(typeof(DefinitionContext), "GetClassDefinition");
+        private static readonly MethodInfo GetContainerDefinitionMethod = GameApi.Method(typeof(DefinitionContext), "GetContainerDefinition");
+        private static readonly MethodInfo GetStructDefinitionMethod = GameApi.Method(typeof(DefinitionContext), "GetStructDefinition");
+        private static readonly MethodInfo IsContainerMethod = GameApi.Overload(GameApi.Type("TaleWorlds.SaveSystem.TypeExtensions"), "IsContainer", 2);
 
-        private static readonly MethodInfo GetTypeDefinitionMethod = typeof(DefinitionContext).GetMethod("GetTypeDefinition", Any);
-        private static readonly MethodInfo GetClassDefinitionMethod = typeof(DefinitionContext).GetMethod("GetClassDefinition", Any);
-        private static readonly MethodInfo GetContainerDefinitionMethod = typeof(DefinitionContext).GetMethod("GetContainerDefinition", Any);
-        private static readonly MethodInfo GetStructDefinitionMethod = typeof(DefinitionContext).GetMethod("GetStructDefinition", Any);
-        private static readonly MethodInfo IsContainerMethod = typeof(SaveManager).Assembly
-            .GetType("TaleWorlds.SaveSystem.TypeExtensions").GetMethods(Any)
-            .First(m => m.Name == "IsContainer" && m.GetParameters().Length == 2);
-
-        private static readonly Type BasicTypeDefinitionType = typeof(SaveManager).Assembly.GetType("TaleWorlds.SaveSystem.Definition.BasicTypeDefinition");
-        private static readonly PropertyInfo BasicSerializerProperty = BasicTypeDefinitionType.GetProperty("Serializer", Any);
-        private static readonly PropertyInfo IsClassDefinitionProperty = typeof(TypeDefinition).GetProperty("IsClassDefinition", Any);
+        private static readonly Type BasicTypeDefinitionType = GameApi.Type("TaleWorlds.SaveSystem.Definition.BasicTypeDefinition");
+        private static readonly PropertyInfo BasicSerializerProperty = GameApi.Property(BasicTypeDefinitionType, "Serializer");
+        private static readonly PropertyInfo IsClassDefinitionProperty = GameApi.Property(typeof(TypeDefinition), "IsClassDefinition");
 
         private static readonly Dictionary<Type, TypeDefinitionBase> TypeDefinitions = new Dictionary<Type, TypeDefinitionBase>();
         private static readonly Dictionary<Type, ContainerType> ContainerTypes = new Dictionary<Type, ContainerType>();

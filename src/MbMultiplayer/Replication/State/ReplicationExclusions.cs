@@ -1,5 +1,9 @@
+using HarmonyLib;
+using MbMultiplayer.Diagnostics;
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
 
 namespace MbMultiplayer.Replication.State
 {
@@ -18,6 +22,7 @@ namespace MbMultiplayer.Replication.State
             "MobileParty._isVisible",
             "MobileParty._isInspected",
             "Settlement._isVisible",
+            "MapEvent._isVisible",
 
             "Game.PlayerTroop",
             "Campaign.PlayerDefaultFaction",
@@ -27,6 +32,9 @@ namespace MbMultiplayer.Replication.State
             "Campaign._isMainPartyWaiting",
             "Campaign.LastTimeControlMode",
             "Campaign._cameraFollowParty",
+            "Campaign.MapTrackerManager",            // what the player tracks on the map (1.5)
+            "Campaign.IncidentManager",              // events shown to the player while travelling (1.5)
+            "Campaign.PlayerDataForNavalAutoTravel", // the player's own sea voyage (1.5)
 
             // Object-manager bookkeeping, set locally by registration (the loader changes it).
             "MBObjectBase.IsRegistered",
@@ -39,11 +47,18 @@ namespace MbMultiplayer.Replication.State
             // Save-time artefact: campaign behaviors' data dumped for saving, consumed by the loader.
             "CampaignBehaviorDataStore._behaviorDict",
 
+            // Every soldier of every battle, one by one, for the host's simulation: about half of all
+            // traffic. Clients see losses in the parties' rosters and MapEventParty's totals. A live
+            // battle (M4) must send its participants their soldiers itself.
+            "MapEventParty._roster",
+
             // Host-only AI working state: clients never run the AI, so they never read these, and
             // they change almost every tick. (Bearing is derived on the client from the motion.)
             "MobileParty.Bearing",
             "MobileParty.NextTargetPosition",
             "MobileParty.StationaryStartTime",
+            "MobilePartyAi._nextAiCheckTime",
+            "MobilePartyAi.HourCounter",
             "MobileParty._pathMode",
             "MobileParty._pathLastPosition",
             "MobileParty._targetPosition",
@@ -96,6 +111,9 @@ namespace MbMultiplayer.Replication.State
             "MapStateData",      // the host's open game menu
             "PlayerEncounter",   // the host's current encounter
             "PlayerCaptivity",   // the host hero's captivity state
+            "MapTrackerManager", "IncidentManager", "PlayerDataForNavalAutoTravel", // see LocalOnly
+            "FlattenedTroopRoster", // see MapEventParty._roster
+            "MBFastRandom",      // each game rolls its own dice
         };
 
         /// <summary>
@@ -112,6 +130,7 @@ namespace MbMultiplayer.Replication.State
             // the player's encounters, captivity, missions, battles
             "EncounterGameMenuBehavior", "PlayerCaptivityCampaignBehavior", "SiegeAftermathCampaignBehavior",
             "PlayerArmyWaitBehavior", "HideoutCampaignBehavior", "ParleyCampaignBehavior", "PrisonBreakCampaignBehavior",
+            "BattleWreckageCampaignBehavior", "ExecutionCampaignBehavior", "EmptyClanPartiesCampaignBehavior",
             "CheckpointCampaignBehavior", "OrderOfBattleCampaignBehavior", "ClanMemberRolesCampaignBehavior",
             // offers made to the player
             "MarriageOfferCampaignBehavior", "PeaceOfferCampaignBehavior", "RansomOfferCampaignBehavior",
@@ -167,6 +186,53 @@ namespace MbMultiplayer.Replication.State
             }
             return false;
         }
+
+        /// <summary>
+        /// Start-up check: the rules are matched by name, so a rule for a renamed member or behavior
+        /// would silently stop applying. Behavior keys are string constants of the behavior.
+        /// </summary>
+        public static void Verify()
+        {
+            Dictionary<string, Type> types = GameTypes();
+            foreach (string rule in LocalOnly.Concat(FastChannel).Concat(Volatile).Concat(CheckExempt))
+            {
+                int dot = rule.LastIndexOf('.');
+                bool found = types.TryGetValue(rule.Substring(0, dot), out Type type) &&
+                             type.GetMember(rule.Substring(dot + 1), GameApi.Any | BindingFlags.DeclaredOnly).Length > 0;
+                GameApi.Record("rule: member", rule, found);
+            }
+            foreach (string name in TypeNames) GameApi.Record("rule: type", name, types.ContainsKey(name));
+            foreach (string name in LocalBehaviors) GameApi.Record("rule: behavior", name, types.ContainsKey(name));
+            foreach (string rule in LocalBehaviorKeys)
+            {
+                int dot = rule.IndexOf('.');
+                string key = rule.Substring(dot + 1);
+                bool found = types.TryGetValue(rule.Substring(0, dot), out Type type) && Constants(type)
+                    .Any(c => key.EndsWith("*") ? c.StartsWith(key.TrimEnd('*'), StringComparison.Ordinal) : c == key);
+                GameApi.Record("rule: behavior key", rule, found);
+            }
+        }
+
+        private static Dictionary<string, Type> GameTypes()
+        {
+            var types = new Dictionary<string, Type>();
+            foreach (Assembly assembly in AppDomain.CurrentDomain.GetAssemblies())
+            {
+                string name = assembly.GetName().Name;
+                if (name != "MbMultiplayer" && name != "SandBox" && name != "StoryMode" && !name.StartsWith("TaleWorlds.")) continue;
+                foreach (Type type in AccessTools.GetTypesFromAssembly(assembly))
+                {
+                    // The campaign's own types win over namesakes elsewhere.
+                    if (!types.ContainsKey(type.Name) || name == "TaleWorlds.CampaignSystem") types[type.Name] = type;
+                }
+            }
+            return types;
+        }
+
+        /// <summary>String constants in a type's own methods (SyncData may hand its keys to a helper).</summary>
+        private static IEnumerable<string> Constants(Type type) =>
+            type.GetMethods(GameApi.Any | BindingFlags.DeclaredOnly).Where(m => m.GetMethodBody() != null)
+                .SelectMany(m => PatchProcessor.ReadMethodBody(m)).Select(i => i.Value).OfType<string>();
 
         public static bool IsLocalOnly(string memberName) => LocalOnly.Contains(memberName);
 

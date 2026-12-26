@@ -32,6 +32,11 @@
     <Reference Include="$(GameModules)\StoryMode\bin\Win64_Shipping_Client\StoryMode.dll" Private="false" />
   </ItemGroup>
 
+  <!-- Test scenarios (MBMP_* automation) and spikes are for development only: not in a Release build. -->
+  <ItemGroup Condition="'$(Configuration)' != 'Debug'">
+    <Compile Remove="Dev\**;Spikes\**" />
+  </ItemGroup>
+
   <!-- Deploy into <Game>\Modules\MbMultiplayer after every build. -->
   <Target Name="DeployModule" AfterTargets="Build">
     <ItemGroup>

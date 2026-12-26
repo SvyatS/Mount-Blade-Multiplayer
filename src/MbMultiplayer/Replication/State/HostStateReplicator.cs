@@ -69,7 +69,7 @@ namespace MbMultiplayer.Replication.State
                     StateHash.ContainerDetail(c, space, out item.Hashes, out item.Previews);
                     // Self-repair: the client diverged from fully-sent state (something on the client
                     // changed it locally). Send the host's state again; it overwrites the local change.
-                    if (item.Clean) space.WriteContainer(c);
+                    if (item.Clean) space.WriteContainer(c, whole: true);
                 }
                 else if (!request.Containers && id < space.ObjectCount)
                 {
@@ -149,6 +149,9 @@ namespace MbMultiplayer.Replication.State
         private double _nextStats = StatsInterval;
         private WorldGraph _lastCapture;
         private long _changedObjects, _changedContainers;
+        private readonly TrafficStats _traffic = new TrafficStats();
+        private const double TrafficInterval = 60.0;
+        private double _trafficSince;
 
         public HostStateReplicator(ServerSession server)
         {
@@ -192,7 +195,7 @@ namespace MbMultiplayer.Replication.State
         public void OnWorldSent(RemotePlayer player)
         {
             if (_lastCapture == null) return;
-            var peer = new Peer { Space = new ClientSpace(_lastCapture) };
+            var peer = new Peer { Space = new ClientSpace(_lastCapture, _traffic, _master.OwnerType) };
             _peers[player] = peer;
             // The world it loaded has the behaviors' state as of the save; replace all of it with the
             // host's live state (behavior-only objects are not in the graph, so they are created anew).
@@ -402,6 +405,11 @@ namespace MbMultiplayer.Replication.State
                 Peer p = pair.Value;
                 ModLog.Info($"[State] -> {pair.Key.Name}: {p.Batches} batches, {p.BytesSent / 1024.0:F1} KB ({p.BytesSent / seconds / 1024.0:F2} KB/s), " +
                             $"created {p.Space.ObjectsCreated} objects / {p.Space.ContainersCreated} containers");
+            }
+            if (seconds - _trafficSince >= TrafficInterval)
+            {
+                ModLog.Info($"[Traffic] {_traffic.TakeTop(15, seconds - _trafficSince)}");
+                _trafficSince = seconds;
             }
             string top = string.Join(", ", _changesByMember.OrderByDescending(kv => kv.Value).Take(12).Select(kv => $"{kv.Key}={kv.Value}"));
             ModLog.Info($"[State] sweeps {_master.Sweeps}, tracked {_master.ObjectCount}/{_master.ContainerCount}, " +

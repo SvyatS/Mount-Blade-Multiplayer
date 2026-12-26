@@ -124,12 +124,16 @@ namespace MbMultiplayer.Replication.State
                 ClassInfo info = ClassInfo.For(obj.GetType());
                 for (int i = 0; i < info.Members.Length; i++)
                 {
-                    if (!info.Excluded[i] || info.Members[i].Codec.Kind != ValueKind.Container) continue;
+                    if (!(info.Excluded[i] || info.IsWholeTypeExcluded) || info.Members[i].Codec.Kind != ValueKind.Container) continue;
                     object container = info.Members[i].Get(obj);
                     if (container != null) _excludedContainers.Add(container);
                 }
             }
         }
+
+        /// <summary>Type of the object that holds this container; null if not known (statistics).</summary>
+        public Type OwnerType(object container) =>
+            _containerIds.TryGetValue(container, out int id) && _containerOwner.TryGetValue(id, out int owner) ? _objects[owner].GetType() : null;
 
         public bool IsContainerExcluded(object container) => _excludedContainers.Contains(container);
 

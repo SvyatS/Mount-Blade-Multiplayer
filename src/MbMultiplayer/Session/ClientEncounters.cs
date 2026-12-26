@@ -1,3 +1,4 @@
+using MbMultiplayer.Diagnostics;
 using HarmonyLib;
 using MbMultiplayer.Core.Commands;
 using MbMultiplayer.Core.Protocol;
@@ -25,9 +26,10 @@ namespace MbMultiplayer.Session
     ///     meeting its menu would start a battle.
     ///   - Gates (M2.5d): a town or castle the player may not fully enter shows its gate menu.
     /// </summary>
+    [UsesGameApi]
     internal static class ClientEncounters
     {
-        private static readonly MethodInfo CreateLocationEncounter = AccessTools.Method(typeof(PlayerEncounter), "CreateLocationEncounter");
+        private static readonly MethodInfo CreateLocationEncounter = GameApi.Method(typeof(PlayerEncounter), "CreateLocationEncounter");
 
         private static Action<IMessage> _send;
         private static Settlement _shown;

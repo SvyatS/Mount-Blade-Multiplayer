@@ -1,6 +1,7 @@
 using HarmonyLib;
 using MbMultiplayer.Core.Commands;
 using MbMultiplayer.Core.Protocol;
+using MbMultiplayer.Diagnostics;
 using System;
 using System.Linq;
 using TaleWorlds.CampaignSystem;
@@ -21,6 +22,7 @@ namespace MbMultiplayer.Armies
     ///   - The map screen learns about the player's army from the game's own calls when the army is
     ///     created or left; here the replicated army appearing or vanishing makes those calls.
     /// </summary>
+    [UsesGameApi]
     internal static class ClientArmy
     {
         private static Action<IMessage> _send;
@@ -39,6 +41,10 @@ namespace MbMultiplayer.Armies
 
         public static uint LastSequence => _sequence;
 
+        private static readonly System.Reflection.FieldInfo PartiesToRemove = GameApi.Field(typeof(ArmyManagementVM), "_partiesToRemove");
+        private static readonly System.Reflection.FieldInfo BoostedCohesion = GameApi.Field(typeof(ArmyManagementVM), "_boostedCohesion");
+        private static readonly System.Reflection.FieldInfo OnClose = GameApi.Field(typeof(ArmyManagementVM), "_onClose");
+
         /// <summary>Replaces ArmyManagementVM.ExecuteDone on a client; same early exits as the original.</summary>
         public static void Done(ArmyManagementVM screen)
         {
@@ -49,9 +55,8 @@ namespace MbMultiplayer.Armies
                 screen.ExecuteDisbandArmy(); // asks, then comes back here with the player's party taken out
                 return;
             }
-            Traverse t = Traverse.Create(screen);
-            MBBindingList<ArmyManagementItemVM> removed = t.Field<MBBindingList<ArmyManagementItemVM>>("_partiesToRemove").Value;
-            int boosted = t.Field<int>("_boostedCohesion").Value;
+            MBBindingList<ArmyManagementItemVM> removed = (MBBindingList<ArmyManagementItemVM>)PartiesToRemove.GetValue(screen);
+            int boosted = (int)BoostedCohesion.GetValue(screen);
             MobileParty main = MobileParty.MainParty;
             var command = new ArmyCommand
             {
@@ -66,7 +71,7 @@ namespace MbMultiplayer.Armies
                 command.ReleasePartyIds = removed.Where(i => i.Party != main).Select(i => i.Party.StringId).ToList();
             }
             removed.Clear();
-            t.Field<Action>("_onClose").Value?.Invoke();
+            ((Action)OnClose.GetValue(screen))?.Invoke();
             if (!command.Disband && command.CohesionBoosts == 0 && command.ReleasePartyIds.Count == 0 &&
                 command.CallPartyIds.All(id => main.Army != null && main.Army.Parties.Any(p => p.StringId == id)))
             {

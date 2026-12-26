@@ -7,10 +7,11 @@ namespace MbMultiplayer.Replication.State
     internal static class StateOps
     {
         public const byte End = 0;
-        public const byte CreateObject = 1;     // varuint id, SaveId
+        public const byte CreateObject = 1;     // varuint id, SaveId, MBObjectBase only: string StringId, uint MBGUID
         public const byte CreateContainer = 2;  // varuint id, SaveId, varuint arrayLength
         public const byte SetMembers = 3;       // varuint id, varuint count, (varuint memberIndex, value)*
         public const byte SetContainer = 4;     // varuint id, contents
+        public const byte SetElements = 6;      // varuint id, varuint count, (array: varuint index | dictionary: key, value)*
         public const byte SetBehavior = 5;      // string behavior id, byte flags, varuint count, (string key, record)*
     }
 

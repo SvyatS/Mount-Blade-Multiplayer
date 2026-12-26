@@ -138,6 +138,9 @@ namespace MbMultiplayer.Session
                     case Core.Commands.RecruitCommand recruit:
                         Commands.HostCommands.OnRecruit(p, recruit, reply => _server?.Send(p, reply));
                         break;
+                    case Core.Battle.IBattleMessage battle:
+                        BattleMessage?.Invoke(battle);
+                        break;
                     case Core.Commands.ArmyCommand army:
                         Commands.HostCommands.OnArmy(p, army, reply => _server?.Send(p, reply));
                         break;
@@ -165,6 +168,27 @@ namespace MbMultiplayer.Session
         {
             RemotePlayer player = _server?.Players.FirstOrDefault(p => p.HeroId == hero?.StringId && p.State == RemotePlayerState.InGame);
             if (player != null) _server.Send(player, message);
+        }
+
+        /// <summary>A live battle's message from another player (S6; M4 builds on it).</summary>
+        internal static event Action<Core.Battle.IBattleMessage> BattleMessage;
+
+        /// <summary>Sends a live battle's message: the host to every player in the game, a client to the host.</summary>
+        /// <returns>Bytes sent in total.</returns>
+        internal static int SendBattle(Core.Battle.IBattleMessage message, Delivery delivery)
+        {
+            if (Role == CoopRole.Client)
+            {
+                _client?.Send(message, delivery);
+                return 0;
+            }
+            int bytes = 0;
+            if (_server == null) return 0;
+            foreach (RemotePlayer player in _server.Players.Where(p => p.State == RemotePlayerState.InGame).ToList())
+            {
+                bytes += _server.SendCounted(player, message, delivery);
+            }
+            return bytes;
         }
 
         /// <summary>Defers captures until the host is on the campaign map (no saving inside missions).</summary>
@@ -244,6 +268,7 @@ namespace MbMultiplayer.Session
                     else Trade.ClientInventory.OnResult(result);
                 }
                 else if (m is Core.Commands.PartyMeeting meeting) ClientEncounters.OnMeeting(meeting);
+                else if (m is Core.Battle.IBattleMessage battle) BattleMessage?.Invoke(battle);
                 else _clientReplicator?.OnMessage(m);
             };
             ModLog.Show($"Connecting to {host}:{port}...");
@@ -302,7 +327,7 @@ namespace MbMultiplayer.Session
                 switch (Role)
                 {
                     case CoopRole.Host:
-                        TickHost();
+                        TickHost(dt);
                         break;
                     case CoopRole.Client:
                         TickClient(dt);
@@ -346,13 +371,15 @@ namespace MbMultiplayer.Session
             Reset(Role == CoopRole.Host ? "host left the game" : "client left the game");
         }
 
-        private static void TickHost()
+        private static void TickHost(float dt)
         {
             if (_hostStartPending)
             {
                 if (IsOnCampaignMap) StartServer();
                 return;
             }
+
+            HostClock.Tick(dt);
 
             // The map screen starts the party AI as a background task after the frame; it runs until
             // the next campaign tick. The replicators read the world, so they must not run beside it.
@@ -476,6 +503,7 @@ namespace MbMultiplayer.Session
             _clientLoadStarted = false;
             RemoteMeetings.Clear();
             RemotePlayers.Clear();
+            HostClock.Reset();
             Commands.ClientCommands.Attach(null);
             ClientEncounters.Attach(null);
             Trade.ClientInventory.Attach(null);

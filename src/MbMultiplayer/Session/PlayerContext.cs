@@ -1,3 +1,4 @@
+using MbMultiplayer.Diagnostics;
 using HarmonyLib;
 using System;
 using TaleWorlds.CampaignSystem;
@@ -19,12 +20,13 @@ namespace MbMultiplayer.Session
     /// Must be used on the main thread, outside the map screen's asynchronous AI task (which runs
     /// between frames and is awaited at the start of every campaign tick).
     /// </summary>
+    [UsesGameApi]
     internal static class PlayerContext
     {
         private static readonly Action<Campaign, Clan> SetPlayerClan =
-            AccessTools.MethodDelegate<Action<Campaign, Clan>>(AccessTools.PropertySetter(typeof(Campaign), "PlayerDefaultFaction"));
+            GameApi.Delegate<Action<Campaign, Clan>>(GameApi.Setter(typeof(Campaign), "PlayerDefaultFaction"));
         private static readonly Action<Campaign, MobileParty> SetMainParty =
-            AccessTools.MethodDelegate<Action<Campaign, MobileParty>>(AccessTools.PropertySetter(typeof(Campaign), nameof(Campaign.MainParty)));
+            GameApi.Delegate<Action<Campaign, MobileParty>>(GameApi.Setter(typeof(Campaign), nameof(Campaign.MainParty)));
 
         /// <summary>The remote player the game currently runs as, or null (the local player).</summary>
         public static Hero Current { get; private set; }

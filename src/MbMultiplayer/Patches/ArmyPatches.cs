@@ -1,5 +1,6 @@
 using HarmonyLib;
 using MbMultiplayer.Armies;
+using MbMultiplayer.Diagnostics;
 using MbMultiplayer.Session;
 using System.Collections.Generic;
 using System.Reflection;
@@ -18,6 +19,7 @@ namespace MbMultiplayer.Patches
     /// host (ClientArmy); nothing else on a client may create an army or change who is in one — the
     /// army fields of parties and armies change only through replication.
     /// </summary>
+    [UsesGameApi]
     [HarmonyPatch]
     internal static class ArmyPatches
     {
@@ -45,6 +47,8 @@ namespace MbMultiplayer.Patches
             explanation = OtherPlayer;
         }
 
+        private static readonly FieldInfo ContextMenuItem = GameApi.Field(typeof(GameMenuOverlay), "_contextMenuItem");
+
         /// <summary>Settlement overlay: "dismiss" a party of the player's army goes to the host; joining a lord's army is not in co-op yet.</summary>
         [HarmonyPrefix]
         [HarmonyPatch(typeof(GameMenuOverlay), "ExecuteTroopAction")]
@@ -54,7 +58,7 @@ namespace MbMultiplayer.Patches
             switch (o?.ToString())
             {
                 case "ArmyDismiss":
-                    PartyBase party = Traverse.Create(__instance).Field("_contextMenuItem").Property("Party").GetValue<PartyBase>();
+                    PartyBase party = (ContextMenuItem.GetValue(__instance) as GameMenuPartyItemVM)?.Party;
                     ClientArmy.Dismiss(party?.MobileParty);
                     return false;
                 case "JoinArmy":

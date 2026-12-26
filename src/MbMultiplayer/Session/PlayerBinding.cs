@@ -1,3 +1,4 @@
+using MbMultiplayer.Diagnostics;
 using System;
 using System.Reflection;
 using TaleWorlds.CampaignSystem;
@@ -18,8 +19,17 @@ namespace MbMultiplayer.Session
     /// ChangePlayerCharacterAction is not usable either: it is meant for heirs and hands the old main
     /// party over to the new hero.
     /// </summary>
+    [UsesGameApi]
     internal static class PlayerBinding
     {
+        // Set by name below: here only for the start-up check.
+        private static readonly object[] Checked =
+        {
+            GameApi.Property(typeof(Campaign), "PlayerEncounter"), GameApi.Property(typeof(Campaign), "LocationEncounter"),
+            GameApi.Property(typeof(Campaign), "PlayerDefaultFaction"), GameApi.Property(typeof(Campaign), "MainParty"),
+            GameApi.Field(typeof(TaleWorlds.CampaignSystem.GameState.MapStateData), "GameMenuId"),
+        };
+
         private const BindingFlags Instance = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
 
         public static bool BindOnLoad(string heroId, out string error)

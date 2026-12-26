@@ -1,9 +1,11 @@
+using MbMultiplayer.Diagnostics;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.Serialization;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.BattleWreckages;
 using TaleWorlds.CampaignSystem.Party;
 using TaleWorlds.CampaignSystem.Roster;
 using TaleWorlds.Library;
@@ -25,6 +27,7 @@ namespace MbMultiplayer.Replication.State
     ///
     /// Also removes the runtime presence (locator entry, visual) of parties the host destroyed.
     /// </summary>
+    [UsesGameApi]
     internal static class Materializer
     {
         private const BindingFlags Any = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
@@ -44,11 +47,11 @@ namespace MbMultiplayer.Replication.State
 
             foreach (object obj in created)
             {
-                if (obj is MBObjectBase mb) Try(() => mb.PreAfterLoadInternal(), obj, "PreAfterLoad");
+                if (obj is MBObjectBase mb && !IsDestroyed(obj)) Try(() => mb.PreAfterLoadInternal(), obj, "PreAfterLoad");
             }
             foreach (object obj in created)
             {
-                if (obj is MBObjectBase mb)
+                if (obj is MBObjectBase mb && !IsDestroyed(obj))
                 {
                     mb.IsReady = true;
                     Try(() => mb.AfterLoadInternal(), obj, "AfterLoad");
@@ -61,14 +64,26 @@ namespace MbMultiplayer.Replication.State
                     ModLog.Info($"[State] Visual + {party.StringId} ({party.Name}) at {party.Position.ToVec2()}");
                     Try(() => PartyVisuals.Add(party), obj, "visual");
                 }
+                else if (obj is BattleWreckage wreckage && !NoVisuals)
+                {
+                    Try(() => WreckageVisuals.Add(wreckage), obj, "visual");
+                }
             }
         }
+
+        /// <summary>
+        /// A party the host created and destroyed within one frame arrives already destroyed
+        /// (MobileParty.OnRemoveParty has taken its clan): it must not join clans and settlements.
+        /// </summary>
+        private static bool IsDestroyed(object obj) => obj is MobileParty party && !party.IsActive && party.ActualClan == null;
 
         /// <summary>MBMP_NO_PARTY_VISUALS=1: diagnostics switch to rule party visuals in or out of a crash.</summary>
         private static readonly bool NoVisuals = Environment.GetEnvironmentVariable("MBMP_NO_PARTY_VISUALS") == "1";
 
-        private static readonly FieldInfo AttachedToField = typeof(MobileParty).GetField("_attachedTo", Any);
-        private static readonly FieldInfo AttachedPartiesField = typeof(MobileParty).GetField("_attachedParties", Any);
+        private static readonly FieldInfo AttachedToField = GameApi.Field(typeof(MobileParty), "_attachedTo");
+        private static readonly FieldInfo AttachedPartiesField = GameApi.Field(typeof(MobileParty), "_attachedParties");
+        private static readonly PropertyInfo PartyLocator = GameApi.Property(typeof(Campaign), "MobilePartyLocator");
+        private static readonly MethodInfo RemoveLocatable = GameApi.Method(PartyLocator?.PropertyType, "RemoveLocatable");
 
         /// <summary>
         /// Sets a party's MobileParty._attachedTo (the army leader it travels with) and keeps the
@@ -106,10 +121,16 @@ namespace MbMultiplayer.Replication.State
                 Try(() =>
                 {
                     if (!NoVisuals) PartyVisuals.Remove(party);
-                    object locator = typeof(Campaign).GetProperty("MobilePartyLocator", Any).GetValue(Campaign.Current);
-                    locator.GetType().GetMethod("RemoveLocatable", Any).Invoke(locator, new object[] { party });
+                    RemoveLocatable.Invoke(PartyLocator.GetValue(Campaign.Current), new object[] { party });
                 }, party, "remove");
             }
+        }
+
+        /// <summary>Battle sites that left Campaign.Wreckages on the host disappear from the map here.</summary>
+        public static void RemoveDestroyed(IEnumerable<BattleWreckage> removed)
+        {
+            if (NoVisuals) return;
+            foreach (BattleWreckage wreckage in removed) Try(() => WreckageVisuals.Remove(wreckage), wreckage, "remove");
         }
 
         /// <summary>
@@ -149,8 +170,8 @@ namespace MbMultiplayer.Replication.State
             return methods;
         }
 
-        private static readonly MethodInfo TroopRosterInitCache = typeof(TroopRoster).GetMethod("InitializeCachedData", Any);
-        private static readonly MethodInfo ItemRosterCalculate = typeof(ItemRoster).GetMethod("CalculateCachedStats", Any);
+        private static readonly MethodInfo TroopRosterInitCache = GameApi.Method(typeof(TroopRoster), "InitializeCachedData");
+        private static readonly MethodInfo ItemRosterCalculate = GameApi.Method(typeof(ItemRoster), "CalculateCachedStats");
 
         /// <summary>
         /// Rosters keep cached totals and a version number other caches key on; setting their saved
@@ -196,24 +217,39 @@ namespace MbMultiplayer.Replication.State
             }
         }
 
+        /// <summary>
+        /// SandBox.View's visuals of battle sites (1.5). The game adds and removes them on campaign
+        /// events, which are not raised on a client.
+        /// </summary>
+        [UsesGameApi]
+        private static class WreckageVisuals
+        {
+            private static readonly Type ManagerType = GameApi.Type("SandBox.View.Map.Managers.BattleWreckagesVisualManager");
+            private static readonly MethodInfo Created = GameApi.Method(ManagerType, "OnBattleWreckageCreated");
+            private static readonly MethodInfo Destroyed = GameApi.Method(ManagerType, "OnBattleWreckageDestroyed");
+            private static readonly PropertyInfo Current = GameApi.Property(ManagerType, "Current");
+
+            public static void Add(BattleWreckage wreckage) => Call(Created, wreckage);
+
+            public static void Remove(BattleWreckage wreckage) => Call(Destroyed, wreckage);
+
+            private static void Call(MethodInfo method, BattleWreckage wreckage)
+            {
+                object manager = Current?.GetValue(null);
+                if (manager != null) method.Invoke(manager, new object[] { wreckage });
+            }
+        }
+
         /// <summary>SandBox.View's MobilePartyVisualManager, reached by reflection (no compile-time reference).</summary>
+        [UsesGameApi]
         private static class PartyVisuals
         {
-            private static Type _managerType;
-            private static MethodInfo _add, _remove;
+            private static readonly Type ManagerType = GameApi.Type("SandBox.View.Map.Managers.MobilePartyVisualManager");
+            private static readonly MethodInfo _add = GameApi.Method(ManagerType, "AddNewPartyVisualForParty");
+            private static readonly MethodInfo _remove = GameApi.Method(ManagerType, "RemovePartyVisualForParty");
+            private static readonly PropertyInfo Current = GameApi.Property(ManagerType, "Current");
 
-            private static object Manager()
-            {
-                if (_managerType == null)
-                {
-                    _managerType = AppDomain.CurrentDomain.GetAssemblies()
-                        .Select(a => a.GetType("SandBox.View.Map.Managers.MobilePartyVisualManager"))
-                        .FirstOrDefault(t => t != null);
-                    _add = _managerType?.GetMethod("AddNewPartyVisualForParty", Any);
-                    _remove = _managerType?.GetMethod("RemovePartyVisualForParty", Any);
-                }
-                return _managerType?.GetProperty("Current", Any)?.GetValue(null);
-            }
+            private static object Manager() => Current?.GetValue(null);
 
             public static void Add(MobileParty party)
             {

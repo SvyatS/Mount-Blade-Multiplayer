@@ -31,7 +31,7 @@ namespace MbMultiplayer.Patches
         {
             private static MethodBase TargetMethod() =>
                 AccessTools.GetDeclaredMethods(typeof(InventoryLogic))
-                    .First(m => m.Name == nameof(InventoryLogic.Initialize) && m.GetParameters()[1].ParameterType == typeof(ItemRoster));
+                    .FirstOrDefault(m => m.Name == nameof(InventoryLogic.Initialize) && m.GetParameters()[1].ParameterType == typeof(ItemRoster));
 
             private static void Postfix(InventoryLogic __instance, ItemRoster leftItemRoster, ItemRoster rightItemRoster, bool isTrading,
                                         InventoryScreenHelper.InventoryMode inventoryMode)

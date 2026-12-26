@@ -43,8 +43,13 @@ namespace MbMultiplayer.Replication.State
         public int ObjectsCreated { get; private set; }
         public int ContainersCreated { get; private set; }
 
-        public ClientSpace(WorldGraph graph)
+        private readonly TrafficStats _traffic;
+        private readonly System.Func<object, System.Type> _ownerType;
+
+        public ClientSpace(WorldGraph graph, TrafficStats traffic, System.Func<object, System.Type> containerOwnerType)
         {
+            _traffic = traffic;
+            _ownerType = containerOwnerType;
             foreach (object o in graph.Objects)
             {
                 _objectIds[o] = _nextObjectId++;
@@ -77,6 +82,11 @@ namespace MbMultiplayer.Replication.State
             _creates.Put(StateOps.CreateObject);
             _creates.PutVarUInt((uint)id);
             ClassInfo.For(obj.GetType()).Definition.SaveId.WriteTo(_createsAdapter);
+            if (obj is TaleWorlds.ObjectSystem.MBObjectBase mb)
+            {
+                _creates.Put(mb.StringId ?? "");
+                _creates.Put(mb.Id.InternalValue);
+            }
             _pendingObjects.Enqueue(obj);
             return id;
         }
@@ -115,19 +125,79 @@ namespace MbMultiplayer.Replication.State
             {
                 if (info.Excluded[index]) continue;
                 _sets.PutVarUInt((uint)index);
+                int before = _sets.Length;
                 info.Members[index].Codec.Write(_sets, info.Members[index].Get(obj), this, _setsAdapter);
                 written++;
+                if (!_new) _traffic.Add(info.Members[index].Name, null, _sets.Length - before);
             }
             PatchUShort(_sets, countPosition, written);
+            if (_new) _traffic.Add("new", obj.GetType(), _sets.Length - countPosition);
         }
 
-        public void WriteContainer(object container)
+        private struct Sent
+        {
+            public ulong Keys;
+            public ulong[] Values;
+        }
+
+        /// <summary>What this client was last sent of a container, once it has changed.</summary>
+        private readonly Dictionary<int, Sent> _sent = new Dictionary<int, Sent>();
+        private readonly List<int> _changedElements = new List<int>();
+
+        /// <summary>
+        /// Writes a container: only the changed elements if the client's copy is known, all of it
+        /// otherwise or with <paramref name="whole"/> (repairs: the client's copy is not what was sent).
+        /// </summary>
+        public void WriteContainer(object container, bool whole = false)
         {
             int id = ContainerId(container);
             RosterTrace.OnWriteContainer(container, id);
+            ContainerInfo info = ContainerInfo.For(container.GetType());
+            if (_new || !info.HasStableElements)
+            {
+                WriteWhole(container, id);
+                return;
+            }
+
+            ulong[] values = info.ValueHashes(container, this, out ulong keys);
+            bool partly = !whole && _sent.TryGetValue(id, out Sent sent) && sent.Keys == keys && sent.Values.Length == values.Length;
+            if (partly)
+            {
+                _changedElements.Clear();
+                ulong[] before = _sent[id].Values;
+                for (int i = 0; i < values.Length; i++)
+                {
+                    // An object the client does not know yet has no hash of its own: always sent.
+                    if (values[i] != before[i]) _changedElements.Add(i);
+                }
+                if (_changedElements.Count == 0) return;
+                partly = _changedElements.Count * 2 <= values.Length;
+            }
+            if (partly)
+            {
+                _sets.Put(StateOps.SetElements);
+                _sets.PutVarUInt((uint)id);
+                int start = _sets.Length;
+                info.WriteElements(_sets, container, _changedElements, this, _setsAdapter);
+                _traffic.Add((object)_ownerType(container) ?? "?", container.GetType(), _sets.Length - start);
+            }
+            else
+            {
+                WriteWhole(container, id);
+            }
+            // Hashed again: writing has given numbers to objects that had none.
+            values = info.ValueHashes(container, this, out keys);
+            _sent[id] = new Sent { Keys = keys, Values = values };
+        }
+
+        private void WriteWhole(object container, int id)
+        {
             _sets.Put(StateOps.SetContainer);
             _sets.PutVarUInt((uint)id);
+            int before = _sets.Length;
             ContainerInfo.For(container.GetType()).Write(_sets, container, this, _setsAdapter);
+            System.Type owner = _ownerType(container);
+            _traffic.Add(_new ? "new container of" : (object)(owner ?? container.GetType()), _new ? owner ?? container.GetType() : container.GetType(), _sets.Length - before);
         }
 
         public const byte BehaviorRepairFlag = 1;
@@ -151,7 +221,7 @@ namespace MbMultiplayer.Replication.State
                 _sets.Put(record.Key);
                 RecordCodec.Write(_sets, record.Value, this, _setsAdapter);
             }
-            foreach (object container in _knownRecordContainers) WriteContainer(container);
+            foreach (object container in _knownRecordContainers) WriteContainer(container, whole: repair);
         }
 
         /// <summary>
@@ -161,9 +231,13 @@ namespace MbMultiplayer.Replication.State
         public void FlushPending()
         {
             string path = RosterTrace.Swap("new");
+            _new = true;
             FlushPendingInner();
+            _new = false;
             RosterTrace.Path = path;
         }
+
+        private bool _new;
 
         private void FlushPendingInner()
         {

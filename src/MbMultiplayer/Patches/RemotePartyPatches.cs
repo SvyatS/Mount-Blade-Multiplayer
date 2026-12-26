@@ -33,13 +33,14 @@ namespace MbMultiplayer.Patches
         [HarmonyPrefix]
         [HarmonyPatch(typeof(MobileParty), nameof(MobileParty.OnPartyInteraction))]
         private static bool PartyInteraction(MobileParty __instance, MobileParty engagingParty) =>
-            !RemotePlayers.IsRemoteParty(__instance) && !RemotePlayers.IsRemoteParty(engagingParty);
+            !RemotePlayers.IsRemoteParty(__instance) && !RemotePlayers.IsRemoteParty(engagingParty) && !HostClock.IsHostPartyFrozen(__instance);
 
         /// <summary>Last line: no battle with a remote party, whoever starts it.</summary>
         [HarmonyPrefix]
         [HarmonyPatch(typeof(EncounterManager), nameof(EncounterManager.StartPartyEncounter))]
         private static bool StartPartyEncounter(PartyBase attackerParty, PartyBase defenderParty) =>
-            !RemotePlayers.IsRemoteParty(attackerParty) && !RemotePlayers.IsRemoteParty(defenderParty);
+            !RemotePlayers.IsRemoteParty(attackerParty) && !RemotePlayers.IsRemoteParty(defenderParty) &&
+            !HostClock.IsHostPartyFrozen(defenderParty?.MobileParty);
 
         [HarmonyPrefix]
         [HarmonyPatch(typeof(EncounterManager), nameof(EncounterManager.StartSettlementEncounter))]
@@ -88,13 +89,14 @@ namespace MbMultiplayer.Patches
             ModLog.Info($"[Players] {__instance.StringId} gold {__instance.Gold} -> {value}:\n{System.Environment.StackTrace}");
         }
 
-        /// <summary>The AI does not go after remote parties: it could never reach an encounter with them.</summary>
+        /// <summary>The AI does not go after remote parties, or the host's while it is frozen: it could never reach an encounter with them.</summary>
         [HarmonyPostfix]
         [HarmonyPatch(typeof(DefaultMobilePartyAIModel), nameof(DefaultMobilePartyAIModel.GetBestInitiativeBehavior))]
         private static void BestInitiative(ref AiBehavior bestInitiativeBehavior, ref MobileParty bestInitiativeTargetParty,
                                            ref float bestInitiativeBehaviorScore)
         {
-            if (bestInitiativeBehavior == AiBehavior.EngageParty && RemotePlayers.IsRemoteParty(bestInitiativeTargetParty))
+            if (bestInitiativeBehavior == AiBehavior.EngageParty &&
+                (RemotePlayers.IsRemoteParty(bestInitiativeTargetParty) || HostClock.IsHostPartyFrozen(bestInitiativeTargetParty)))
             {
                 bestInitiativeBehavior = AiBehavior.None;
                 bestInitiativeTargetParty = null;

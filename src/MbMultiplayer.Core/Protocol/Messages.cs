@@ -32,6 +32,14 @@ namespace MbMultiplayer.Core.Protocol
         PartyMeeting = 34,
         RecruitCommand = 35,
         ArmyCommand = 36,
+
+        // Live battles (S6, M4)
+        BattleBegin = 50,
+        BattleSpawn = 51,
+        BattleReady = 52,
+        BattleStates = 53,
+        BattleAgentRemoved = 54,
+        BattleEnd = 55,
     }
 
     public interface IMessage
