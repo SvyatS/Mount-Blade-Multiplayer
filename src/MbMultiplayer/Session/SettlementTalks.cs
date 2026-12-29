@@ -29,6 +29,7 @@ namespace MbMultiplayer.Session
 
         private static readonly Stopwatch Clock = Stopwatch.StartNew();
         private static double _next;
+        private static bool _menuChanged;
         private static int _errors;
 
         /// <summary>While the settlement's menu is open: heroes come and go, and so do parties.</summary>
@@ -37,8 +38,21 @@ namespace MbMultiplayer.Session
             double now = Clock.Elapsed.TotalSeconds;
             if (now < _next) return;
             Refresh(settlement);
+            if (_menuChanged)
+            {
+                // Its options depend on what the host has just changed (ransom offers, room in a dungeon).
+                _menuChanged = false;
+                Campaign.Current.CurrentMenuContext?.Refresh();
+            }
             // The game does this every campaign hour: the overlay's numbers, people and parties.
             Campaign.Current.CurrentMenuContext?.OnHourlyTick();
+        }
+
+        /// <summary>The host has made a change the open menu may show; the replicated state follows its answer.</summary>
+        public static void MenuChanged()
+        {
+            _menuChanged = true;
+            _next = Clock.Elapsed.TotalSeconds + 1;
         }
 
         public static void Refresh(Settlement settlement)

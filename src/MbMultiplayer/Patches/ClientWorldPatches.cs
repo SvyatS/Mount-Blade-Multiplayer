@@ -28,7 +28,7 @@ namespace MbMultiplayer.Patches
         /// <summary>
         /// Menu options a client can use so far: leaving a town, castle or village; its market and
         /// volunteers; waiting there; leaving the gate of a town or castle it may not enter; a town's
-        /// tavern district and keep, for the people there (SettlementTalks).
+        /// tavern district and keep, for the people there (SettlementTalks); garrison, dungeon and ransom.
         /// </summary>
         private static readonly HashSet<string> AllowedOptions = new HashSet<string>
         {
@@ -36,6 +36,9 @@ namespace MbMultiplayer.Patches
             "town_wait", "village_wait", "wait_leave",
             "town_outside_leave",
             "town_backstreet", "town_backstreet_back", "town_keep", "town_castle_back", "town_keep_bribe_back", "settlement_go_back_to_center",
+            // Garrison, dungeon and ransom: party screens (ClientPartyScreen).
+            "manage_garrison", "leave_troops_to_garrison", "town_lords_hall_go_to_dungeon", "castle_prison", "town_keep_dungeon_back",
+            "town_prison_leave_prisoners", "town_prison_manage_prisoners", "sell_all_prisoners", "sell_some_prisoners",
             ClientBattles.SendTroopsOption, ClientBattles.RetreatOption, ClientBattles.SurrenderOption,
         };
 

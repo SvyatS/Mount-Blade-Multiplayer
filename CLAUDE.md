@@ -23,7 +23,7 @@ dotnet build MbMultiplayer.sln                 # Debug; сразу копиру�
 dotnet build MbMultiplayer.sln -c Release      # без Dev/ и Spikes/; после неё снова собрать Debug, иначе сценарии не запустятся
 dotnet test MbMultiplayer.sln
 .\scripts\check-targets.ps1 [-List]            # все ли члены игры на месте; без запуска игры, секунды
-.\scripts\run-scenario.ps1 move|trade|army|behaviors|captive|hostile|screens|talks|soak|battle [-BirthAndDeath]   # две копии игры, 2–12 минут
+.\scripts\run-scenario.ps1 move|trade|army|behaviors|captive|hostile|screens|talks|garrison|soak|battle [-BirthAndDeath]   # две копии игры, 2–12 минут
 .\scripts\run-regression.ps1 [-BirthAndDeath] [-Only trade,army]             # всё подряд; перед коммитом этапа
 .\scripts\launch.ps1 -HostSave <сохранение>    # ручной запуск хоста
 .\scripts\launch.ps1 -Join 127.0.0.1:7777 -PlayerId test-returning -Name Aldric   # и клиента
@@ -73,6 +73,7 @@ python scripts\compare-game-versions.py .decompiled-1.4.8 .decompiled Type.Metho
 | `MBMP_DEV_HOSTILE` / `MBMP_CLIENT_HOSTILE` | хост / клиент | встречи с враждебными отрядами, автобой |
 | `MBMP_DEV_SCREENS` / `MBMP_CLIENT_SCREENS` | хост / клиент | экран отряда, экран персонажа, разговор с лордом |
 | `MBMP_DEV_TALKS` / `MBMP_CLIENT_TALKS` | хост / клиент | разговоры в городе: наём спутника, поддержка знати |
+| `MBMP_DEV_GARRISON` / `MBMP_CLIENT_GARRISON` | хост / клиент | гарнизон, темница, выкуп пленников, отряд спутника |
 | `MBMP_CLIENT_SOAK` | клиент | N секунд только наблюдать за миром |
 | `MBMP_S6`, `MBMP_S6_SECONDS`, `MBMP_S6_RATE` | обе | спайк S6: сетевые бои на `100,250,500` агентов, длительность (60 с), частота состояний (20 Гц) |
 | `MBMP_S6_LAG`, `MBMP_S6_STEER` | клиент | S6: имитация задержки в мс (с разбросом и потерями); способ ведения агентов `0..4`, по одному на бой |

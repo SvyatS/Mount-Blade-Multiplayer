@@ -10,7 +10,7 @@
 #>
 param(
     [switch]$BirthAndDeath,
-    [string[]]$Only = @('move', 'trade', 'army', 'behaviors', 'captive', 'hostile', 'screens', 'talks', 'battle', 'soak')
+    [string[]]$Only = @('move', 'trade', 'army', 'behaviors', 'captive', 'hostile', 'screens', 'talks', 'garrison', 'battle', 'soak')
 )
 $Only = @($Only | ForEach-Object { $_ -split ',' })  # powershell -File passes a list as one string
 $root = Split-Path $PSScriptRoot

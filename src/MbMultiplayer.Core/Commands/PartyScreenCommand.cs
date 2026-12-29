@@ -4,6 +4,34 @@ using System.Collections.Generic;
 
 namespace MbMultiplayer.Core.Commands
 {
+    /// <summary>Which of the game's party screens; what is on its left side.</summary>
+    public enum PartyScreenKind : byte
+    {
+        /// <summary>The player's own party: dismissing troops, releasing prisoners.</summary>
+        Own = 0,
+
+        /// <summary>The garrison of the player's own town or castle.</summary>
+        ManageGarrison = 1,
+
+        /// <summary>Leaving troops in the garrison of an ally.</summary>
+        DonateGarrison = 2,
+
+        /// <summary>Giving troops to an ally's party.</summary>
+        DonateTroops = 3,
+
+        /// <summary>Another party of the player's clan.</summary>
+        ClanParty = 4,
+
+        /// <summary>The dungeon of the player's own town or castle.</summary>
+        ManagePrisoners = 5,
+
+        /// <summary>Leaving prisoners in the dungeon of an ally.</summary>
+        DonatePrisoners = 6,
+
+        /// <summary>Selling prisoners to the ransom broker of a town.</summary>
+        Ransom = 7,
+    }
+
     /// <summary>What a move in the party screen does; values are the wire format, not the game's.</summary>
     public enum PartyMoveKind : byte
     {
@@ -102,11 +130,17 @@ namespace MbMultiplayer.Core.Commands
         public MessageType Type => MessageType.PartyScreenCommand;
 
         public uint Sequence;
+        public PartyScreenKind Kind;
+
+        /// <summary>StringId of the party or settlement on the other side; "" for <see cref="PartyScreenKind.Own"/>.</summary>
+        public string TargetId = "";
         public List<PartyMove> Moves = new List<PartyMove>();
 
         public void Write(NetDataWriter w)
         {
             w.PutVarUInt(Sequence);
+            w.Put((byte)Kind);
+            w.Put(TargetId);
             w.PutVarUInt((uint)Moves.Count);
             foreach (PartyMove move in Moves) move.Write(w);
         }
@@ -114,6 +148,9 @@ namespace MbMultiplayer.Core.Commands
         public void Read(NetDataReader r)
         {
             Sequence = r.GetVarUInt();
+            Kind = (PartyScreenKind)r.GetByte();
+            if (Kind > PartyScreenKind.Ransom) throw new ProtocolException($"unknown party screen {(byte)Kind}");
+            TargetId = r.GetString();
             uint count = r.GetVarUInt();
             if (count > MaxMoves) throw new ProtocolException($"{count} moves in one party command");
             Moves = new List<PartyMove>((int)count);
@@ -125,6 +162,6 @@ namespace MbMultiplayer.Core.Commands
             }
         }
 
-        public override string ToString() => $"#{Sequence} {Moves.Count} moves";
+        public override string ToString() => $"#{Sequence} {Kind}{(TargetId.Length > 0 ? " " + TargetId : "")}, {Moves.Count} moves";
     }
 }

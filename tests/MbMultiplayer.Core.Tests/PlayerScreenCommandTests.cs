@@ -7,19 +7,33 @@ namespace MbMultiplayer.Core.Tests
 {
     public sealed class PlayerScreenCommandTests
     {
+        private readonly struct PartyMoveSize
+        {
+            public readonly int Bytes;
+
+            public PartyMoveSize(PartyMove move)
+            {
+                var w = new NetDataWriter();
+                move.Write(w);
+                Bytes = w.Length;
+            }
+        }
+
         private static T Copy<T>(T message) where T : IMessage =>
             (T)MessageCodec.Decode(new NetDataReader(MessageCodec.Encode(message)));
 
         [Fact]
         public void Party_screen_command_round_trips_with_its_moves()
         {
-            var sent = new PartyScreenCommand { Sequence = 7 };
+            var sent = new PartyScreenCommand { Sequence = 7, Kind = PartyScreenKind.ManageGarrison, TargetId = "town_EN1" };
             sent.Moves.Add(new PartyMove { Kind = PartyMoveKind.Upgrade, TroopId = "imperial_recruit", Count = 3, Index = 2, UpgradeTarget = 1 });
             sent.Moves.Add(new PartyMove { Kind = PartyMoveKind.Sort, SortType = 4, Ascending = true });
             sent.Moves.Add(new PartyMove { Kind = PartyMoveKind.Transfer, FromParty = false, Prisoners = true, TroopId = "looter", Count = 200, Wounded = 130 });
             PartyScreenCommand got = Copy(sent);
 
             Assert.Equal(7u, got.Sequence);
+            Assert.Equal(PartyScreenKind.ManageGarrison, got.Kind);
+            Assert.Equal("town_EN1", got.TargetId);
             Assert.Equal(3, got.Moves.Count);
             PartyMove upgrade = got.Moves[0], sort = got.Moves[1], transfer = got.Moves[2];
             Assert.Equal(PartyMoveKind.Upgrade, upgrade.Kind);
@@ -44,7 +58,12 @@ namespace MbMultiplayer.Core.Tests
         public void Party_screen_command_rejects_unknown_moves_and_absurd_numbers()
         {
             NetDataWriter w = MessageCodec.Encode(new PartyScreenCommand { Sequence = 1, Moves = { new PartyMove { Kind = PartyMoveKind.Shift } } });
-            w.Data[4] = 77; // type (2 bytes), sequence, count, kind
+            int move = w.Length - new PartyMoveSize(new PartyMove { Kind = PartyMoveKind.Shift }).Bytes;
+            w.Data[move] = 77;
+            Assert.Throws<ProtocolException>(() => MessageCodec.Decode(new NetDataReader(w)));
+
+            w = MessageCodec.Encode(new PartyScreenCommand { Sequence = 1 });
+            w.Data[3] = 99; // type (2 bytes), sequence, screen
             Assert.Throws<ProtocolException>(() => MessageCodec.Decode(new NetDataReader(w)));
 
             var absurd = new PartyMove { Kind = PartyMoveKind.Transfer, TroopId = "x", Count = PartyScreenCommand.MaxTroops + 1 };

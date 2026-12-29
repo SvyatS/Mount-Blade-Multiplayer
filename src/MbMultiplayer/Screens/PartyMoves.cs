@@ -69,10 +69,11 @@ namespace MbMultiplayer.Screens
                     if (!logic.IsTroopTransferable(type, troop, (int)side)) return Refuse($"{move.TroopId} cannot be moved", out error);
                     int healthy = element.Number - element.WoundedNumber;
                     int wounded = Math.Min(Math.Max(move.Wounded, move.Count - healthy), Math.Min(element.WoundedNumber, move.Count));
-                    command.FillForTransferTroop(side, type, troop, move.Count, wounded, Place(move.Index, logic.GetRoster(1 - side, type), !move.FromParty && !move.Prisoners));
+                    command.FillForTransferTroop(side, type, troop, move.Count, wounded, Place(move.Index, logic.GetRoster(1 - side, type), !move.Prisoners && (!move.FromParty || logic.LeftPartyLeader != null)));
                     return command;
                 case PartyMoveKind.Upgrade:
                     if (!move.FromParty || move.Prisoners) return Refuse("only the party's own troops can be upgraded", out error);
+                    if (logic.IsTroopUpgradesDisabled) return Refuse("no upgrades in this screen", out error);
                     if (troop.IsHero || move.UpgradeTarget >= troop.UpgradeTargets.Length) return Refuse($"{move.TroopId} has no such upgrade", out error);
                     CharacterObject target = troop.UpgradeTargets[move.UpgradeTarget];
                     if (!Campaign.Current.Models.PartyTroopUpgradeModel.CanPartyUpgradeTroopToTarget(logic.RightOwnerParty, troop, target)) return Refuse($"{move.TroopId} cannot become {target.StringId}", out error);

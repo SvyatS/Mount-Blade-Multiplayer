@@ -1,14 +1,18 @@
 using HarmonyLib;
 using Helpers;
+using MbMultiplayer.Core.Commands;
 using MbMultiplayer.Diagnostics;
 using MbMultiplayer.Screens;
 using MbMultiplayer.Session;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.GameState;
 using TaleWorlds.CampaignSystem.Party;
+using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.CampaignSystem.ViewModelCollection.CharacterDeveloper;
+using TaleWorlds.Library;
 
 namespace MbMultiplayer.Patches
 {
@@ -110,7 +114,83 @@ namespace MbMultiplayer.Patches
             private static bool Prefix(ref PartyState __result)
             {
                 if (!HostPartyScreen.IsReplaying) return true;
-                __result = null;
+                __result = HostPartyScreen.State;
+                return false;
+            }
+        }
+
+        /// <summary>Host, while replaying: the settlement is the remote player's, not that of the host's own encounter.</summary>
+        [HarmonyPatch(typeof(Settlement), nameof(Settlement.CurrentSettlement), MethodType.Getter)]
+        private static class ReplaySettlement
+        {
+            private static bool Prefix(ref Settlement __result)
+            {
+                if (!HostPartyScreen.IsReplaying) return true;
+                __result = MobileParty.MainParty.CurrentSettlement;
+                return false;
+            }
+        }
+
+        /// <summary>Client: which screen the game is opening, and what is on its other side.</summary>
+        [HarmonyPatch]
+        private static class Opening
+        {
+            private static readonly Dictionary<string, PartyScreenKind> Kinds = new Dictionary<string, PartyScreenKind>
+            {
+                [nameof(PartyScreenHelper.OpenScreenAsManageTroops)] = PartyScreenKind.ManageGarrison,
+                [nameof(PartyScreenHelper.OpenScreenAsDonateGarrisonWithCurrentSettlement)] = PartyScreenKind.DonateGarrison,
+                [nameof(PartyScreenHelper.OpenScreenAsDonateTroops)] = PartyScreenKind.DonateTroops,
+                [nameof(PartyScreenHelper.OpenScreenAsManageTroopsAndPrisoners)] = PartyScreenKind.ClanParty,
+                [nameof(PartyScreenHelper.OpenScreenAsManagePrisoners)] = PartyScreenKind.ManagePrisoners,
+                [nameof(PartyScreenHelper.OpenScreenAsDonatePrisoners)] = PartyScreenKind.DonatePrisoners,
+                [nameof(PartyScreenHelper.OpenScreenAsRansom)] = PartyScreenKind.Ransom,
+            };
+
+            private static IEnumerable<MethodBase> TargetMethods() =>
+                Kinds.Keys.Select(name => GameApi.Method(typeof(PartyScreenHelper), name)).Where(m => m != null);
+
+            private static bool Prefix(MethodBase __originalMethod, object[] __args)
+            {
+                if (!IsClient) return true;
+                PartyScreenKind kind = Kinds[__originalMethod.Name];
+                Settlement settlement = MobileParty.MainParty.CurrentSettlement;
+                if (kind == PartyScreenKind.DonateTroops || kind == PartyScreenKind.ClanParty)
+                {
+                    var other = __args[0] as MobileParty;
+                    if (CoopPlayersBehavior.Current?.IsPlayerHero(other?.LeaderHero) == true)
+                    {
+                        InformationManager.DisplayMessage(new InformationMessage("Giving troops to another player is not available in co-op yet."));
+                        return false;
+                    }
+                    ClientPartyScreen.BeginOpening(kind, other?.StringId);
+                    return true;
+                }
+                if (settlement == null) return false;
+                ClientPartyScreen.BeginOpening(kind, settlement.StringId);
+                bool garrison = kind == PartyScreenKind.ManageGarrison || kind == PartyScreenKind.DonateGarrison;
+                if (!garrison || settlement.Town?.GarrisonParty != null) return true;
+                ClientPartyScreen.OpenEmptyGarrison(settlement, donating: kind == PartyScreenKind.DonateGarrison);
+                return false;
+            }
+
+            private static void Finalizer()
+            {
+                if (IsClient) ClientPartyScreen.EndOpening();
+            }
+        }
+
+        /// <summary>The garrison menus create a missing garrison party before they open the screen: the host's to do.</summary>
+        [HarmonyPrefix]
+        [HarmonyPatch(typeof(Settlement), nameof(Settlement.AddGarrisonParty))]
+        private static bool AddGarrison() => !IsClient;
+
+        [HarmonyPatch(typeof(PlayerTownVisitCampaignBehavior), "SellAllTransferablePrisoners")]
+        private static class SellAll
+        {
+            private static bool Prefix()
+            {
+                if (!IsClient) return true;
+                ClientPartyScreen.RansomAll();
                 return false;
             }
         }
