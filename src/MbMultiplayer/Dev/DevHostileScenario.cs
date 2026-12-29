@@ -183,7 +183,9 @@ namespace MbMultiplayer.Dev
                 case 4 when t >= _at + 120:
                     Fail("attacked by bandits", "no encounter in 120 s");
                     break;
-                case 5 when ClientBattles.LastResult != null && t >= _at + 5:
+                // The host's result and its roster come separately. As soon as they agree: a later daily
+                // tick may take a deserter (the scenario puts the party over its size limit).
+                case 5 when ClientBattles.LastResult != null && Menu == null && (party.MemberRoster.TotalManCount == _men - _cost || t >= _at + 10):
                     Checks.Check("got away", ClientBattles.LastResult.Outcome == EncounterOutcome.NoBattle && party.MemberRoster.TotalManCount == _men - _cost && Menu == null,
                                  $"{party.MemberRoster.TotalManCount} vs {_men} - {_cost}, menu {Menu ?? "-"}");
                     Next(t);

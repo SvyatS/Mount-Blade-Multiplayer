@@ -13,7 +13,7 @@
   .\scripts\run-scenario.ps1 soak -BirthAndDeath
 #>
 param(
-    [Parameter(Mandatory)][ValidateSet('move', 'trade', 'army', 'behaviors', 'soak', 'battle', 'captive', 'hostile')][string]$Scenario,
+    [Parameter(Mandatory)][ValidateSet('move', 'trade', 'army', 'behaviors', 'soak', 'battle', 'captive', 'hostile', 'screens')][string]$Scenario,
     [string]$Save = 'mbmp-test-session',
     [string]$PlayerId = 'test-returning',
     [switch]$BirthAndDeath,
@@ -34,6 +34,7 @@ $definitions = @{
     soak      = @{ Name = 'Soak';      Limit = 900; Host = @{ MBMP_HOST_TIME = 'fast' }; Client = @{ MBMP_CLIENT_SOAK = '600' } }
     captive   = @{ Name = 'Captive';   Limit = 480; Host = @{ MBMP_HOST_TIME = 'play'; MBMP_DEV_CAPTIVE = '1' }; Client = @{ MBMP_CLIENT_CAPTIVE = '1' } }
     hostile   = @{ Name = 'Hostile';   Limit = 600; Host = @{ MBMP_HOST_TIME = 'play'; MBMP_DEV_HOSTILE = '1' }; Client = @{ MBMP_CLIENT_HOSTILE = '1' } }
+    screens   = @{ Name = 'Screens';   Limit = 420; Host = @{ MBMP_HOST_TIME = 'play'; MBMP_DEV_SCREENS = '1'; MBMP_PROTECT = '1' }; Client = @{ MBMP_CLIENT_SCREENS = '1' } }
     # Spike S6: network battles of three sizes; the host's campaign keeps running meanwhile (HostClock).
     battle    = @{ Name = 'Battle';    Limit = 600; Host = @{ MBMP_S6 = '100,250,500' }; Client = @{ MBMP_S6 = '100,250,500' } }
 }
@@ -41,9 +42,8 @@ $d = $definitions[$Scenario]
 
 # Desyncs with a known, harmless cause (docs/PLAN.md, M2): repaired by the host's resend.
 $knownDesyncs = @(
-    'Equipment\._itemSlots: element 4',          # a load-time behavior gives a hero a banner on the client
-    '_selectedSimulationTroop',
-    '_isKnownToPlayer', '_hasMet', 'LastKnownClosestSettlement'  # one knowledge for all players until M2.6
+    'Equipment\._itemSlots: element 4',         # a load-time behavior gives a hero a banner on the client
+    '_selectedSimulationTroop'
 )
 
 $common = @{ MBMP_QUIT_WHEN_DONE = '1' }

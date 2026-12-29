@@ -24,6 +24,14 @@ namespace MbMultiplayer.Replication.State
             "Settlement._isVisible",
             "MapEvent._isVisible",
 
+            // What "the player" knows of a hero: met, heard of, last seen near, and which events the
+            // hero has already talked about with them. Each player their own (M2.6a).
+            "Hero._hasMet",
+            "Hero._isKnownToPlayer",
+            "Hero.LastMeetingTimeWithPlayer",
+            "Hero.LastKnownClosestSettlement",
+            "Hero.LastExaminedLogEntryID",
+
             "Game.PlayerTroop",
             "Campaign.PlayerDefaultFaction",
             "Campaign.MainParty",

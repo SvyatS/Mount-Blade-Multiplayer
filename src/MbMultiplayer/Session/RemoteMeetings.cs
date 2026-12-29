@@ -14,8 +14,8 @@ namespace MbMultiplayer.Session
     /// conversation is over. The client talks to the party's leader (ClientEncounters) and may trade
     /// with it (Trade.HostInventory checks the meeting).
     ///
-    /// So far only caravans not at war with the player; hostile parties are RemoteBattles, anyone
-    /// else is followed but not met.
+    /// So far caravans and lords (M2.6a) not at war with the player; hostile parties are RemoteBattles,
+    /// anyone else is followed but not met.
     /// </summary>
     internal static class RemoteMeetings
     {
@@ -42,8 +42,12 @@ namespace MbMultiplayer.Session
         public static string CannotMeet(MobileParty party, MobileParty target)
         {
             if (target == null || !target.IsActive) return "no party";
-            if (!target.IsCaravan) return "only caravans can be met so far";
-            if (RemotePlayers.IsRemoteParty(target)) return "another player";
+            if (target.IsMainParty || RemotePlayers.IsRemoteParty(target)) return "another player";
+            bool lord = target.IsLordParty && target.LeaderHero != null;
+            if (!target.IsCaravan && !lord) return "only caravans and lords can be met so far";
+            // The game shows its army menu instead of a conversation there.
+            if (lord && (target.Army != null || party.Army != null)) return "in an army";
+            if (lord && (target.IsCurrentlyAtSea || party.IsCurrentlyAtSea)) return "at sea";
             if (target.MapEvent != null || target.SiegeEvent != null) return "in a battle";
             if (target.CurrentSettlement != null) return "in a settlement";
             if (FactionManager.IsAtWarAgainstFaction(party.MapFaction, target.MapFaction)) return "hostile";

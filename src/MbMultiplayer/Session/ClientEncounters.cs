@@ -5,6 +5,7 @@ using MbMultiplayer.Core.Protocol;
 using System;
 using System.Reflection;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Conversation;
 using TaleWorlds.CampaignSystem.Encounters;
 using TaleWorlds.CampaignSystem.GameMenus;
 using TaleWorlds.CampaignSystem.GameState;
@@ -154,6 +155,7 @@ namespace MbMultiplayer.Session
             if (TickGate()) return true;
             if (_meeting != null)
             {
+                EndIfNothingToSay();
                 if (_meetingOver && !Campaign.Current.ConversationManager.IsConversationInProgress) FinishMeeting();
                 return true;
             }
@@ -177,6 +179,20 @@ namespace MbMultiplayer.Session
                 _meetingOver = true;
             }
             return true;
+        }
+
+        /// <summary>
+        /// Lines that are not in co-op yet are disabled (ClientWorldPatches). Where that leaves no answer at
+        /// all, the player could neither go on nor leave: end the conversation for them.
+        /// </summary>
+        private static void EndIfNothingToSay()
+        {
+            ConversationManager conversation = Campaign.Current.ConversationManager;
+            if (_meetingOver || !conversation.IsConversationInProgress || conversation.CurOptions == null) return;
+            if (conversation.CurOptions.Count == 0 || conversation.CurOptions.Exists(o => o.IsClickable)) return;
+            ModLog.Info($"[Encounters] No line available in co-op ({string.Join(", ", conversation.CurOptions.ConvertAll(o => o.Id))}); leaving the conversation");
+            TaleWorlds.Library.InformationManager.DisplayMessage(new TaleWorlds.Library.InformationMessage("This conversation is not available in co-op yet."));
+            conversation.EndConversation();
         }
 
         private static void OnConversationEnd() => _meetingOver = true;

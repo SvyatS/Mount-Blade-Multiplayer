@@ -236,10 +236,10 @@ namespace MbMultiplayer.Dev
                 _stepAt = t;
                 MoveChecks.Check("left the town", CurrentMenu == null, $"menu {CurrentMenu ?? "-"}");
                 _moveTarget = TaleWorlds.CampaignSystem.Party.MobileParty.All
-                    .Where(p => p != party && p.IsActive && p.CurrentSettlement == null && p.IsMoving && (p.IsVillager || p.IsCaravan || p.IsLordParty))
+                    .Where(p => p != party && p.IsActive && p.CurrentSettlement == null && p.IsMoving && p.Speed < party.Speed * 0.9f && (p.IsVillager || p.IsCaravan || p.IsLordParty))
                     .OrderBy(p => p.Position.DistanceSquared(party.Position))
                     .FirstOrDefault();
-                ModLog.Info($"[Dev] Move: engage {_moveTarget?.StringId} ({_moveTarget?.Name})");
+                ModLog.Info($"[Dev] Move: engage {_moveTarget?.StringId} ({_moveTarget?.Name}), speed {_moveTarget?.Speed:F2}, own {party.Speed:F2}");
                 if (_moveTarget != null) _chaseDistance = _moveTarget.Position.Distance(party.Position);
                 if (_moveTarget != null) party.SetMoveEngageParty(_moveTarget, TaleWorlds.CampaignSystem.Party.MobileParty.NavigationType.Default);
             }
@@ -316,6 +316,7 @@ namespace MbMultiplayer.Dev
             DevSoakScenario.Tick();
             DevCaptiveScenario.Tick();
             DevHostileScenario.Tick();
+            DevScreensScenario.Tick();
             if (_inGameActionsDone || TaleWorlds.CampaignSystem.Campaign.Current == null) return;
             try
             {

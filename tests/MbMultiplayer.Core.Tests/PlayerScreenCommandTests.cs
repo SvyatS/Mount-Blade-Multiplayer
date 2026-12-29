@@ -1,0 +1,93 @@
+using LiteNetLib.Utils;
+using MbMultiplayer.Core.Commands;
+using MbMultiplayer.Core.Protocol;
+using Xunit;
+
+namespace MbMultiplayer.Core.Tests
+{
+    public sealed class PlayerScreenCommandTests
+    {
+        private static T Copy<T>(T message) where T : IMessage =>
+            (T)MessageCodec.Decode(new NetDataReader(MessageCodec.Encode(message)));
+
+        [Fact]
+        public void Party_screen_command_round_trips_with_its_moves()
+        {
+            var sent = new PartyScreenCommand { Sequence = 7 };
+            sent.Moves.Add(new PartyMove { Kind = PartyMoveKind.Upgrade, TroopId = "imperial_recruit", Count = 3, Index = 2, UpgradeTarget = 1 });
+            sent.Moves.Add(new PartyMove { Kind = PartyMoveKind.Sort, SortType = 4, Ascending = true });
+            sent.Moves.Add(new PartyMove { Kind = PartyMoveKind.Transfer, FromParty = false, Prisoners = true, TroopId = "looter", Count = 200, Wounded = 130 });
+            PartyScreenCommand got = Copy(sent);
+
+            Assert.Equal(7u, got.Sequence);
+            Assert.Equal(3, got.Moves.Count);
+            PartyMove upgrade = got.Moves[0], sort = got.Moves[1], transfer = got.Moves[2];
+            Assert.Equal(PartyMoveKind.Upgrade, upgrade.Kind);
+            Assert.True(upgrade.FromParty);
+            Assert.False(upgrade.Prisoners);
+            Assert.Equal("imperial_recruit", upgrade.TroopId);
+            Assert.Equal(3, upgrade.Count);
+            Assert.Equal(2, upgrade.Index);
+            Assert.Equal(1, upgrade.UpgradeTarget);
+            Assert.Equal(4, sort.SortType);
+            Assert.True(sort.Ascending);
+            Assert.True(sort.OnlyOrder);
+            Assert.False(transfer.FromParty);
+            Assert.True(transfer.Prisoners);
+            Assert.False(transfer.OnlyOrder);
+            Assert.Equal(200, transfer.Count);
+            Assert.Equal(130, transfer.Wounded);
+            Assert.Equal(-1, transfer.Index);
+        }
+
+        [Fact]
+        public void Party_screen_command_rejects_unknown_moves_and_absurd_numbers()
+        {
+            NetDataWriter w = MessageCodec.Encode(new PartyScreenCommand { Sequence = 1, Moves = { new PartyMove { Kind = PartyMoveKind.Shift } } });
+            w.Data[4] = 77; // type (2 bytes), sequence, count, kind
+            Assert.Throws<ProtocolException>(() => MessageCodec.Decode(new NetDataReader(w)));
+
+            var absurd = new PartyMove { Kind = PartyMoveKind.Transfer, TroopId = "x", Count = PartyScreenCommand.MaxTroops + 1 };
+            Assert.Throws<ProtocolException>(() => Copy(new PartyScreenCommand { Moves = { absurd } }));
+        }
+
+        [Fact]
+        public void Conversation_command_round_trips()
+        {
+            var got = Copy(new ConversationCommand { Sequence = 4, PartyId = "lord_4_23_party_1", LineId = "lord_ask_exit_service_confirm" });
+            Assert.Equal(4u, got.Sequence);
+            Assert.Equal("lord_4_23_party_1", got.PartyId);
+            Assert.Equal("lord_ask_exit_service_confirm", got.LineId);
+        }
+
+        [Fact]
+        public void Development_command_round_trips()
+        {
+            var hero = new HeroDevelopment { HeroId = "lord_mbmp_1" };
+            hero.Perks.Add("first");
+            hero.Perks.Add("second");
+            hero.Attributes["vigor"] = 2;
+            hero.Focus["OneHanded"] = 3;
+            hero.Focus["Bow"] = 1;
+            DevelopmentCommand got = Copy(new DevelopmentCommand { Sequence = 9, Heroes = { hero, new HeroDevelopment { HeroId = "companion_1" } } });
+
+            Assert.Equal(9u, got.Sequence);
+            Assert.Equal(2, got.Heroes.Count);
+            Assert.Equal(hero.Perks, got.Heroes[0].Perks);
+            Assert.Equal(2, got.Heroes[0].Attributes["vigor"]);
+            Assert.Equal(4, got.Heroes[0].FocusPoints);
+            Assert.True(got.Heroes[1].IsEmpty);
+        }
+
+        [Theory]
+        [InlineData(0)]
+        [InlineData(DevelopmentCommand.MaxPoints + 1)]
+        [InlineData(-1)]
+        public void Development_command_rejects_points_no_screen_can_give(int points)
+        {
+            var hero = new HeroDevelopment { HeroId = "h" };
+            hero.Focus["Bow"] = points;
+            Assert.Throws<ProtocolException>(() => Copy(new DevelopmentCommand { Heroes = { hero } }));
+        }
+    }
+}

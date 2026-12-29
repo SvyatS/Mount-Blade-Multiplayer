@@ -113,6 +113,23 @@ namespace MbMultiplayer.Diagnostics
                 return;
             }
 
+            MethodInfo several = type.GetMethod("TargetMethods", GameApi.Any);
+            if (several != null)
+            {
+                // It looks its targets up through GameApi, which records each one.
+                bool any = false;
+                try
+                {
+                    any = ((IEnumerable<MethodBase>)several.Invoke(null, null)).Any();
+                }
+                catch (Exception ex)
+                {
+                    ModLog.Error($"[Targets] {type.Name}.TargetMethods failed", ex.InnerException ?? ex);
+                }
+                GameApi.Record("patch", $"{type.DeclaringType?.Name}.{type.Name}", any);
+                return;
+            }
+
             HarmonyMethod onClass = HarmonyMethod.Merge(HarmonyMethodExtensions.GetFromType(type));
             foreach (MethodInfo patch in type.GetMethods(GameApi.Any | BindingFlags.DeclaredOnly))
             {

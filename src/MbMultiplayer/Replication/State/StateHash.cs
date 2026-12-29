@@ -70,6 +70,7 @@ namespace MbMultiplayer.Replication.State
             {
                 s = value == null ? "null"
                     : value is TaleWorlds.ObjectSystem.MBObjectBase mb ? mb.GetType().Name + ":" + mb.StringId
+                    : value is TaleWorlds.Core.EquipmentElement slot && slot.Item == null ? "empty slot" // its ToString throws
                     : value.ToString();
             }
             catch

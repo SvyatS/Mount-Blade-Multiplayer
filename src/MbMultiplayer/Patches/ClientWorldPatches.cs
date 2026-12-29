@@ -75,6 +75,7 @@ namespace MbMultiplayer.Patches
             Add(GameApi.Method(typeof(PlayerEncounter), nameof(PlayerEncounter.StartBattle)), prefix: nameof(Block));
             Add(GameApi.Method(typeof(GameMenuOption), nameof(GameMenuOption.GetConditionsHold)), postfix: nameof(OptionCondition));
             Add(GameApi.Method(typeof(ConversationSentence), "RunClickableCondition"), postfix: nameof(LineCondition));
+            Add(GameApi.Method(typeof(ConversationSentence), "RunConsequence"), prefix: nameof(LineConsequence));
         }
 
         public static void Apply(Harmony harmony)
@@ -103,13 +104,20 @@ namespace MbMultiplayer.Patches
 
         /// <summary>
         /// Player lines a client can choose so far: trading with a caravan, asking for news, leaving
-        /// in peace (M2.5b2). Others (robbing, quests...) are shown disabled.
+        /// in peace (M2.5b2); introducing oneself to a lord, small talk, leaving (M2.6a). Others (robbing, quests...) are shown disabled.
         /// </summary>
         private static readonly HashSet<string> AllowedLines = new HashSet<string>
         {
             "caravan_buy_products", "caravan_trade_rumors", "caravan_trade_rumors_player_answer", "caravan_talk_leave",
             "player_decided_to_not_fight_1", "player_decided_to_not_fight_2",
             "player_caravan_trade_rumors", "player_caravan_talk_not_leave", "player_caravan_talk_leave", "player_caravan_nevermind",
+            "lord_meet_player_as_liege_response", "lord_meet_player_response1", "lord_meet_player_response2", "lord_meet_player_response3",
+            "main_option_discussions_3", "lord_ask_ruling_philosophy", "hero_special_request",
+            "main_option_questions_1", "lord_talk_ask_something_2_4", "player_is_leaving_neutral_or_friendly",
+            // Mercenary service: the two lines that sign and end the contract are the host's (Conversations).
+            "player_want_to_join_faction_as_mercenary_or_vassal", "player_is_offering_mercenary", "player_is_offering_join_cancel",
+            "mercenary_player_accepts", "mercenary_player_rejects", "player_joined_2", "player_joined_3",
+            "player_want_to_end_mercenary_service", "lord_ask_exit_service_confirm", "lord_ask_exit_service_confirm_no",
         };
 
         private static void LineCondition(ConversationSentence __instance, ref bool __result)
@@ -118,6 +126,10 @@ namespace MbMultiplayer.Patches
             __result = false;
             __instance.HintText = NotYet;
         }
+
+        /// <summary>A line that changes the world is an order to the host.</summary>
+        private static bool LineConsequence(ConversationSentence __instance) =>
+            CoopSession.Role != CoopRole.Client || !Conversations.SendToHost(__instance);
 
         private static bool Block(MethodBase __originalMethod)
         {

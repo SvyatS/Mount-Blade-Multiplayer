@@ -37,6 +37,9 @@ namespace MbMultiplayer.Core.Protocol
         EncounterChoice = 39,
         EncounterResult = 40,
         PlayerBusy = 41,
+        PartyScreenCommand = 42,
+        DevelopmentCommand = 43,
+        ConversationCommand = 44,
 
         // Live battles (S6, M4)
         BattleBegin = 50,

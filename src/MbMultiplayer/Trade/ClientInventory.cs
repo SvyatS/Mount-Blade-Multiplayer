@@ -39,48 +39,20 @@ namespace MbMultiplayer.Trade
             public InventoryKind? Kind;
             public string TargetId = "";
             public readonly List<TransferCommand> Transfers = new List<TransferCommand>();
-            public readonly List<RosterState> Rosters = new List<RosterState>();
+            public readonly List<ItemRosterState> Rosters = new List<ItemRosterState>();
             public MarketState Market;
             public readonly List<(Equipment Live, Equipment Saved)> Equipment = new List<(Equipment, Equipment)>();
 
             public void Restore()
             {
-                foreach (RosterState r in Rosters) r.Restore();
+                foreach (ItemRosterState r in Rosters) r.Restore();
                 Market?.Restore();
                 foreach ((Equipment live, Equipment saved) in Equipment) live.FillFrom(saved);
             }
         }
 
-        private static readonly FieldInfo RosterData = GameApi.Field(typeof(ItemRoster), "_data");
-        private static readonly FieldInfo RosterCount = GameApi.Field(typeof(ItemRoster), "_count");
-        private static readonly MethodInfo RosterStats = GameApi.Method(typeof(ItemRoster), "CalculateCachedStats");
         private static readonly FieldInfo MarketItems = GameApi.Field(typeof(TownMarketData), "_itemDict");
         private static readonly FieldInfo AcceptsOffer = GameApi.Field(typeof(InventoryLogic), "_playerAcceptsTraderOffer");
-
-        private sealed class RosterState
-        {
-            private readonly ItemRoster _roster;
-            private readonly ItemRosterElement[] _array;
-            private readonly ItemRosterElement[] _contents;
-            private readonly int _count;
-
-            public RosterState(ItemRoster roster)
-            {
-                _roster = roster;
-                _array = (ItemRosterElement[])RosterData.GetValue(roster);
-                _contents = (ItemRosterElement[])_array?.Clone();
-                _count = (int)RosterCount.GetValue(roster);
-            }
-
-            public void Restore()
-            {
-                if (_array != null) Array.Copy(_contents, _array, _contents.Length);
-                RosterData.SetValue(_roster, _array);
-                RosterCount.SetValue(_roster, _count);
-                RosterStats.Invoke(_roster, null);
-                _roster.UpdateVersion(); // weight caches compare versions
-            }
-        }
 
         /// <summary>A town's prices follow its stock: buying in the screen changes them.</summary>
         private sealed class MarketState
@@ -144,8 +116,8 @@ namespace MbMultiplayer.Trade
                 }
             }
 
-            session.Rosters.Add(new RosterState(left));
-            session.Rosters.Add(new RosterState(right));
+            session.Rosters.Add(new ItemRosterState(left));
+            session.Rosters.Add(new ItemRosterState(right));
             foreach (TroopRosterElement e in logic.RightMemberRoster?.GetTroopRoster() ?? new MBList<TroopRosterElement>())
             {
                 if (e.Character == null || !e.Character.IsHero) continue;

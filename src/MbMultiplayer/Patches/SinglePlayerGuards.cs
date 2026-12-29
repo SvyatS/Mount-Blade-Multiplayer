@@ -108,7 +108,7 @@ namespace MbMultiplayer.Patches
             Add(Behaviors + "HeroSpawnCampaignBehavior", "CanHeroMoveToAnotherSettlement", Mode.Skip, Either(PlayerHero(0), HeroOfPlayerClan(0)));
             Add(Behaviors + "TeleportationCampaignBehavior", "DailyTickParty", Mode.Skip, PartyOfPlayerClan(0));
             Add(Behaviors + "DisbandPartyCampaignBehavior", "OnPartyDisbandStarted", Mode.AsPlayer, PartyOfPlayerClan(0));
-            Add(Behaviors + "CharacterDevelopmentCampaignBehavior", "ShouldDevelopCharacterStats", Mode.Skip, PlayerHero(0));
+            Add(Behaviors + "CharacterDevelopmentCampaignBehavior", "ShouldDevelopCharacterStats", Mode.AsPlayer, Either(PlayerHero(0), HeroOfPlayerClan(0))); // clan members: the game option decides
 
             // 1.5: daily free skill XP for every hero but the player; parties chasing a player call it
             // off when the player's clan changes sides.

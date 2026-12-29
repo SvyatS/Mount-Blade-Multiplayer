@@ -114,6 +114,33 @@ namespace MbMultiplayer.Commands
             reply(result);
         }
 
+        public static void OnPartyScreen(RemotePlayer player, PartyScreenCommand command, Action<CommandResult> reply)
+        {
+            var touched = new List<object>();
+            CommandResult result = Screens.HostPartyScreen.Apply(player, command, touched);
+            ModLog.Info($"[Commands] {player.Name}: party screen {command} -> {result}");
+            CoopSession.Touch(touched);
+            reply(result);
+        }
+
+        public static void OnDevelopment(RemotePlayer player, DevelopmentCommand command, Action<CommandResult> reply)
+        {
+            var touched = new List<object>();
+            CommandResult result = Screens.HostDevelopment.Apply(player, command, touched);
+            ModLog.Info($"[Commands] {player.Name}: development {command} -> {result}");
+            CoopSession.Touch(touched);
+            reply(result);
+        }
+
+        public static void OnConversation(RemotePlayer player, ConversationCommand command, Action<CommandResult> reply)
+        {
+            var touched = new List<object>();
+            CommandResult result = Conversations.Apply(player, command, touched);
+            ModLog.Info($"[Commands] {player.Name}: says {command} -> {result}");
+            if (result.Applied) CoopSession.Touch(touched);
+            reply(result);
+        }
+
         public static void OnInventory(RemotePlayer player, InventoryCommand command, Action<CommandResult> reply)
         {
             var touched = new List<object>();

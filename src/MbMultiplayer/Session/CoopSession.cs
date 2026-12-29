@@ -132,6 +132,15 @@ namespace MbMultiplayer.Session
                     case Core.Commands.InventoryCommand inventory:
                         Commands.HostCommands.OnInventory(p, inventory, reply => _server?.Send(p, reply));
                         break;
+                    case Core.Commands.PartyScreenCommand partyScreen:
+                        Commands.HostCommands.OnPartyScreen(p, partyScreen, reply => _server?.Send(p, reply));
+                        break;
+                    case Core.Commands.ConversationCommand line:
+                        Commands.HostCommands.OnConversation(p, line, reply => _server?.Send(p, reply));
+                        break;
+                    case Core.Commands.DevelopmentCommand development:
+                        Commands.HostCommands.OnDevelopment(p, development, reply => _server?.Send(p, reply));
+                        break;
                     case Core.Commands.PartyMeeting meeting:
                         Commands.HostCommands.OnMeeting(p, meeting);
                         break;
@@ -269,15 +278,18 @@ namespace MbMultiplayer.Session
             {
                 if (m is Core.Replication.StateBatch || m is Core.Replication.StateCheck || m is Core.Replication.CheckDetail || m is Core.Replication.BehaviorCheck)
                 {
-                    // An open inventory screen works on the local world (Trade.ClientInventory): hold the
-                    // host's state back until it is closed, keeping the order.
-                    if (Trade.ClientInventory.IsEditing || _heldState.Count > 0) _heldState.Enqueue(m);
+                    // An open inventory or party screen works on the local world (Trade.ClientInventory,
+                    // Screens.ClientPartyScreen): hold the host's state back until it is closed, keeping the order.
+                    if (IsEditing || _heldState.Count > 0) _heldState.Enqueue(m);
                     else ApplyState(m);
                 }
                 else if (m is Core.Commands.CommandResult result)
                 {
                     if (result.For == MessageType.RecruitCommand) Trade.ClientRecruitment.OnResult(result);
                     else if (result.For == MessageType.ArmyCommand) Armies.ClientArmy.OnResult(result);
+                    else if (result.For == MessageType.PartyScreenCommand) Screens.ClientPartyScreen.OnResult(result);
+                    else if (result.For == MessageType.DevelopmentCommand) Screens.ClientDevelopment.OnResult(result);
+                    else if (result.For == MessageType.ConversationCommand) Conversations.OnResult(result);
                     else Trade.ClientInventory.OnResult(result);
                 }
                 else if (m is Core.Commands.PartyMeeting meeting) ClientEncounters.OnMeeting(meeting);
@@ -293,6 +305,8 @@ namespace MbMultiplayer.Session
 
         private static readonly Queue<IMessage> _heldState = new Queue<IMessage>();
 
+        private static bool IsEditing => Trade.ClientInventory.IsEditing || Screens.ClientPartyScreen.IsEditing;
+
         private static void ApplyState(IMessage m)
         {
             if (m is Core.Replication.StateBatch batch) _stateApplier?.Apply(batch);
@@ -303,8 +317,8 @@ namespace MbMultiplayer.Session
 
         private static void ReleaseHeldState()
         {
-            if (_heldState.Count == 0 || Trade.ClientInventory.IsEditing) return;
-            ModLog.Info($"[State] Applying {_heldState.Count} message(s) held back while the inventory was open");
+            if (_heldState.Count == 0 || IsEditing) return;
+            ModLog.Info($"[State] Applying {_heldState.Count} message(s) held back while a screen was open");
             while (_heldState.Count > 0) ApplyState(_heldState.Dequeue());
         }
 
@@ -467,6 +481,9 @@ namespace MbMultiplayer.Session
                 Trade.ClientInventory.Attach(command => client.Send(command, Delivery.ReliableOrdered));
                 Trade.ClientRecruitment.Attach(command => client.Send(command, Delivery.ReliableOrdered));
                 Armies.ClientArmy.Attach(command => client.Send(command, Delivery.ReliableOrdered));
+                Screens.ClientPartyScreen.Attach(command => client.Send(command, Delivery.ReliableOrdered));
+                Screens.ClientDevelopment.Attach(command => client.Send(command, Delivery.ReliableOrdered));
+                Conversations.Attach(command => client.Send(command, Delivery.ReliableOrdered));
                 ModLog.Show($"You are {Hero.MainHero.Name} of clan {Clan.PlayerClan.Name} (slot {_client.Slot}).");
             }
 
@@ -535,6 +552,9 @@ namespace MbMultiplayer.Session
             Trade.ClientInventory.Attach(null);
             Trade.ClientRecruitment.Attach(null);
             Armies.ClientArmy.Attach(null);
+            Screens.ClientPartyScreen.Attach(null);
+            Screens.ClientDevelopment.Attach(null);
+            Conversations.Attach(null);
             _heldState.Clear();
             if (Campaign.Current != null)
             {

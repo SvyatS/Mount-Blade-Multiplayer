@@ -4,7 +4,7 @@ using MbMultiplayer.Core.Protocol;
 namespace MbMultiplayer.Core.Commands
 {
     /// <summary>
-    /// Host → client: whether a numbered command (<see cref="InventoryCommand"/>, <see cref="RecruitCommand"/>)
+    /// Host → client: whether a numbered command (<see cref="InventoryCommand"/>, <see cref="PartyScreenCommand"/>...)
     /// was applied. Its effects reach the client through replication.
     /// </summary>
     public sealed class CommandResult : IMessage
