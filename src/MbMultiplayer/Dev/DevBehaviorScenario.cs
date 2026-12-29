@@ -2,7 +2,11 @@ using MbMultiplayer.Session;
 using System;
 using System.Diagnostics;
 using System.Linq;
+using Helpers;
 using TaleWorlds.CampaignSystem;
+using TaleWorlds.CampaignSystem.Conversation;
+using TaleWorlds.CampaignSystem.Encounters;
+using TaleWorlds.CampaignSystem.Party;
 
 namespace MbMultiplayer.Dev
 {
@@ -11,7 +15,8 @@ namespace MbMultiplayer.Dev
     ///   MBMP_DEV_BEHAVIORS=1 (host): 20 s after a remote player is in the game, the player registry
     ///     (CoopPlayersBehavior, SyncData state) gets a made-up player playing the host's hero; 60 s
     ///     later it is removed again. The remote player's hero is also told to die of old age, which must
-    ///     not work until players can choose an heir (R8).
+    ///     not work until players can choose an heir (R8). Then the host leaves its menu and talks to a
+    ///     lord: the world must go on meanwhile and the lord must wait (R9).
     ///   MBMP_CLIENT_BEHAVIORS=1 (client): the made-up player appears in and disappears from the
     ///     client's registry; at the end, the behavior desync check found nothing it could not repair.
     ///     Results: "[Dev] Behaviors CHECK".
@@ -65,6 +70,57 @@ namespace MbMultiplayer.Dev
             {
                 _hostStep = 2;
                 CoopPlayersBehavior.Current.Forget(Ghost);
+            }
+            else if (_hostStep >= 2) TickHostTalk(t);
+        }
+
+        private static MobileParty _lord;
+        private static CampaignVec2 _lordAt;
+        private static CampaignTime _talkSince;
+        private static double _talkAt;
+
+        /// <summary>The host's own conversation (R9): the clock runs, the lord stays. A failure is an ERROR line.</summary>
+        private static void TickHostTalk(double t)
+        {
+            ConversationManager conversation = Campaign.Current.ConversationManager;
+            switch (_hostStep)
+            {
+                case 2 when t >= _hostSince + 85:
+                    _hostStep = 3;
+                    _talkAt = t;
+                    if (PlayerEncounter.Current != null) PlayerEncounter.Finish();
+                    break;
+                case 3 when t >= _talkAt + 2:
+                    _hostStep = 4;
+                    _talkAt = t;
+                    _lord = MobileParty.All.Where(p => RemoteMeetings.CannotMeet(MobileParty.MainParty, p) == null && p.IsLordParty)
+                        .OrderBy(p => p.Position.DistanceSquared(MobileParty.MainParty.Position)).First();
+                    _lord.Position = NavigationHelper.FindReachablePointAroundPosition(MobileParty.MainParty.Position, MobileParty.NavigationType.Default, 2f, 1f);
+                    EncounterManager.StartPartyEncounter(MobileParty.MainParty.Party, _lord.Party);
+                    break;
+                case 4 when t >= _talkAt + 3:
+                    _hostStep = 5;
+                    _talkAt = t;
+                    _lordAt = _lord.Position;
+                    _talkSince = CampaignTime.Now;
+                    if (!conversation.IsConversationInProgress || !HostEncounter.IsHeld(_lord)) ModLog.Error($"[Dev] Behaviors: the host does not talk to {_lord.StringId}");
+                    break;
+                case 5 when t >= _talkAt + 10:
+                    _hostStep = 6;
+                    _talkAt = t;
+                    double hours = (CampaignTime.Now - _talkSince).ToHours;
+                    float moved = _lord.Position.Distance(_lordAt);
+                    string talk = $"{hours:F1} hours in 10 s, {_lord.StringId} moved {moved:F2}, talking {conversation.IsConversationInProgress}";
+                    if (hours < 1 || moved > 0.1f || !conversation.IsConversationInProgress) ModLog.Error("[Dev] Behaviors: the host's conversation: " + talk);
+                    else ModLog.Info("[Dev] Behaviors: the world goes on while the host talks: " + talk);
+                    conversation.EndConversation();
+                    if (PlayerEncounter.Current != null) PlayerEncounter.Finish();
+                    break;
+                case 6 when t >= _talkAt + 3:
+                    _hostStep = 7;
+                    if (HostEncounter.IsHeld(_lord) || _lord.Ai.DoNotMakeNewDecisions) ModLog.Error($"[Dev] Behaviors: {_lord.StringId} is still held");
+                    else ModLog.Info($"[Dev] Behaviors: {_lord.StringId} goes on, {_lord.DefaultBehavior}");
+                    break;
             }
         }
 

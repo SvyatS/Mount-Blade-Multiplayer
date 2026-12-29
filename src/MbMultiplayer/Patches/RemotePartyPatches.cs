@@ -43,7 +43,7 @@ namespace MbMultiplayer.Patches
                 return false;
             }
             if (engagingParty.IsMainParty && (RemoteBattles.InRemoteBattle(__instance) || RemoteBattles.IsHeld(__instance))) return false;
-            return !RemotePlayers.IsRemoteParty(engagingParty) && !HostClock.IsHostPartyFrozen(__instance);
+            return !RemotePlayers.IsRemoteParty(engagingParty) && !HostClock.IsHostPartyFrozen(__instance) && !(HostEncounter.IsHeld(__instance) && !engagingParty.IsMainParty);
         }
 
         /// <summary>Last line: the game itself starts no battle with a remote party (RemoteBattles does).</summary>
@@ -107,7 +107,7 @@ namespace MbMultiplayer.Patches
                                            ref float bestInitiativeBehaviorScore)
         {
             if (bestInitiativeBehavior == AiBehavior.EngageParty &&
-                (RemotePlayers.IsRemoteParty(bestInitiativeTargetParty) && !RemoteBattles.CanBeAttacked(bestInitiativeTargetParty) || HostClock.IsHostPartyFrozen(bestInitiativeTargetParty)))
+                (RemotePlayers.IsRemoteParty(bestInitiativeTargetParty) && !RemoteBattles.CanBeAttacked(bestInitiativeTargetParty) || HostClock.IsHostPartyFrozen(bestInitiativeTargetParty) || HostEncounter.IsHeld(bestInitiativeTargetParty)))
             {
                 bestInitiativeBehavior = AiBehavior.None;
                 bestInitiativeTargetParty = null;

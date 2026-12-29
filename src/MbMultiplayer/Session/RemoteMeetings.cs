@@ -36,7 +36,7 @@ namespace MbMultiplayer.Session
         public static MobileParty TargetOf(MobileParty party) =>
             party != null && Meetings.TryGetValue(party, out Meeting m) ? m.Target : null;
 
-        public static bool IsHeld(MobileParty party) => Meetings.Values.Any(m => m.Target == party);
+        public static bool IsHeld(MobileParty party) => HostEncounter.IsHeld(party) || Meetings.Values.Any(m => m.Target == party);
 
         /// <summary>Why the remote party cannot meet this party, or null.</summary>
         public static string CannotMeet(MobileParty party, MobileParty target)
