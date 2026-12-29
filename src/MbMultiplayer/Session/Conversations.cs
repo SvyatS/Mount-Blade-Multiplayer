@@ -10,6 +10,7 @@ using System.Reflection;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Conversation;
 using TaleWorlds.CampaignSystem.Party;
+using TaleWorlds.CampaignSystem.Settlements;
 using TaleWorlds.Core;
 using TaleWorlds.Library;
 
@@ -19,7 +20,8 @@ namespace MbMultiplayer.Session
     /// Lines of a conversation that change the world (M2.6a). The client talks on its own, over its copy
     /// of the world; when such a line is reached, its consequence is not run there but sent to the host.
     /// The host never followed the conversation, so it checks the conditions of the lines that lead to
-    /// this one, then runs the consequence as that player, with the party's leader as the one talked to.
+    /// this one, then runs the consequence as that player, with the same hero as the one talked to:
+    /// the leader of the party met (RemoteMeetings) or somebody in the settlement the player is in.
     /// </summary>
     [UsesGameApi]
     internal static class Conversations
@@ -51,6 +53,11 @@ namespace MbMultiplayer.Session
             },
             // "Let my contract be ended."
             ["lord_ask_exit_service_confirm"] = new Line { Through = new[] { "player_want_to_end_mercenary_service" } },
+            // "Right... here you are": a wanderer becomes a companion and joins the party (M2.6d).
+            ["player_companion_hire_response_1"] = new Line { Through = new[] { "main_option_faction_hire" } },
+            // A notable lends the clan their influence for money, or stops doing so.
+            ["notable_support_player_decision_accept"] = new Line { Through = new[] { "notable_support_request" } },
+            ["notable_support_end_agreement"] = new Line { Through = new[] { "notable_support_end" } },
         };
 
         private static readonly FieldInfo Sentences = GameApi.Field(typeof(ConversationManager), "_sentences");
@@ -75,13 +82,19 @@ namespace MbMultiplayer.Session
         public static bool SendToHost(ConversationSentence line)
         {
             if (!Lines.ContainsKey(line.Id)) return false;
-            MobileParty party = ClientEncounters.Meeting;
-            if (party == null)
+            Hero hero = Hero.OneToOneConversationHero;
+            if (hero == null || ClientEncounters.Meeting == null && MobileParty.MainParty.CurrentSettlement == null)
             {
                 ModLog.Info($"[Conversation] {line.Id} outside a meeting: nothing happens");
                 return true;
             }
-            var command = new ConversationCommand { Sequence = ++_sequence, PartyId = party.StringId, LineId = line.Id };
+            var command = new ConversationCommand
+            {
+                Sequence = ++_sequence,
+                PartyId = ClientEncounters.Meeting?.StringId ?? "",
+                HeroId = hero.StringId,
+                LineId = line.Id,
+            };
             ModLog.Info($"[Conversation] -> host: {command}");
             _send?.Invoke(command);
             return true;
@@ -100,14 +113,13 @@ namespace MbMultiplayer.Session
         {
             var result = new CommandResult { For = MessageType.ConversationCommand, Sequence = command.Sequence };
             Hero hero = CoopPlayersBehavior.FindHeroById(player.HeroId);
-            MobileParty party = hero?.PartyBelongedTo, other = RemoteMeetings.TargetOf(party);
-            string error = party == null || party.LeaderHero != hero ? "the player leads no party"
-                : other == null || other.StringId != command.PartyId ? "the conversation is over"
-                : other.LeaderHero == null ? "nobody to talk to"
-                : Say(hero, other, command.LineId, dryRun: false);
+            MobileParty party = hero?.PartyBelongedTo;
+            Hero other = null;
+            string error = party == null || party.LeaderHero != hero ? "the player leads no party" : Find(party, command, out other);
+            if (error == null) error = Say(hero, other, RemoteMeetings.TargetOf(party), command.LineId, dryRun: false);
             if (error == null)
             {
-                foreach (object changed in new object[] { hero, hero.Clan, party, hero.Clan.Kingdom, other.LeaderHero, other.LeaderHero.Clan })
+                foreach (object changed in new object[] { hero, hero.Clan, party, party.Party, party.MemberRoster, hero.Clan.Kingdom, other, other.Clan })
                 {
                     if (changed != null) touched.Add(changed);
                 }
@@ -118,10 +130,31 @@ namespace MbMultiplayer.Session
             return result;
         }
 
-        /// <summary>Whether the player could get to this line with the party's leader: null, or why not.</summary>
-        public static string CannotSay(Hero player, MobileParty other, string lineId) => Say(player, other, lineId, dryRun: true);
+        /// <summary>Whom the player is talking to: null, or why they cannot be.</summary>
+        private static string Find(MobileParty party, ConversationCommand command, out Hero other)
+        {
+            if (command.PartyId.Length > 0)
+            {
+                MobileParty met = RemoteMeetings.TargetOf(party);
+                other = met?.LeaderHero;
+                return met == null || met.StringId != command.PartyId ? "the conversation is over"
+                    : other == null || other.StringId != command.HeroId ? "nobody to talk to"
+                    : null;
+            }
+            Settlement settlement = party.CurrentSettlement;
+            other = CoopPlayersBehavior.FindHeroById(command.HeroId);
+            return settlement == null ? "the player is not in a settlement"
+                : other == null || !other.IsAlive ? "nobody to talk to"
+                : other.CurrentSettlement != settlement ? $"{other.Name} is no longer here"
+                : other.IsPrisoner ? $"{other.Name} is a prisoner"
+                : CoopPlayersBehavior.Current.IsPlayerHero(other) ? "another player"
+                : null;
+        }
 
-        private static string Say(Hero player, MobileParty other, string lineId, bool dryRun)
+        /// <summary>Whether the player could get to this line with this hero: null, or why not.</summary>
+        public static string CannotSay(Hero player, Hero other, MobileParty otherParty, string lineId) => Say(player, other, otherParty, lineId, dryRun: true);
+
+        private static string Say(Hero player, Hero other, MobileParty otherParty, string lineId, bool dryRun)
         {
             if (!Lines.TryGetValue(lineId, out Line line)) return $"{lineId} is not a line for the host";
             ConversationManager conversation = Campaign.Current.ConversationManager;
@@ -133,15 +166,15 @@ namespace MbMultiplayer.Session
             try
             {
                 agents.Clear();
-                agents.Add(new MapConversationAgent(other.LeaderHero.CharacterObject));
-                Party.SetValue(conversation, other);
+                agents.Add(new MapConversationAgent(other.CharacterObject));
+                Party.SetValue(conversation, otherParty);
 
                 foreach (string id in line.Through)
                 {
                     ConversationSentence step = Find(conversation, id);
                     if (step == null) return $"no line {id} in this game";
-                    if (step.OnCondition != null && !step.OnCondition()) return $"{id} cannot be said now";
-                    if (step.OnClickableCondition != null && !step.OnClickableCondition(out TaleWorlds.Localization.TextObject hint)) return hint?.ToString() ?? $"{id} is not available";
+                    string cannot = CannotChoose(step);
+                    if (cannot != null) return cannot;
                 }
                 foreach (string id in line.Refusals)
                 {
@@ -151,7 +184,8 @@ namespace MbMultiplayer.Session
                 }
                 ConversationSentence said = Find(conversation, lineId);
                 if (said?.OnConsequence == null) return $"no line {lineId} in this game";
-                if (said.OnCondition != null && !said.OnCondition()) return $"{lineId} cannot be said now";
+                string refused = CannotChoose(said);
+                if (refused != null) return refused;
                 if (!dryRun) said.OnConsequence();
                 return null;
             }
@@ -167,6 +201,13 @@ namespace MbMultiplayer.Session
                 agents.AddRange(ownAgents);
                 Party.SetValue(conversation, ownParty);
             }
+        }
+
+        private static string CannotChoose(ConversationSentence line)
+        {
+            if (line.OnCondition != null && !line.OnCondition()) return $"{line.Id} cannot be said now";
+            if (line.OnClickableCondition != null && !line.OnClickableCondition(out TaleWorlds.Localization.TextObject hint)) return hint?.ToString() ?? $"{line.Id} is not available";
+            return null;
         }
 
         private static ConversationSentence Find(ConversationManager conversation, string id) =>

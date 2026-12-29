@@ -49,10 +49,14 @@ namespace MbMultiplayer.Patches
 
         private static readonly FieldInfo ContextMenuItem = GameApi.Field(typeof(GameMenuOverlay), "_contextMenuItem");
 
-        /// <summary>Settlement overlay: "dismiss" a party of the player's army goes to the host; joining a lord's army is not in co-op yet.</summary>
+        /// <summary>
+        /// Settlement overlay. Talking always takes the game's quick way, a conversation over the map: the other
+        /// one walks into the settlement (a mission). "Dismiss" a party of the player's army goes to the host; joining a lord's
+        /// army and fetching a clan member are not in co-op yet.
+        /// </summary>
         [HarmonyPrefix]
         [HarmonyPatch(typeof(GameMenuOverlay), "ExecuteTroopAction")]
-        private static bool OverlayAction(GameMenuOverlay __instance, object o)
+        private static bool OverlayAction(GameMenuOverlay __instance, ref object o)
         {
             if (!IsClient) return true;
             switch (o?.ToString())
@@ -60,6 +64,15 @@ namespace MbMultiplayer.Patches
                 case "ArmyDismiss":
                     PartyBase party = (ContextMenuItem.GetValue(__instance) as GameMenuPartyItemVM)?.Party;
                     ClientArmy.Dismiss(party?.MobileParty);
+                    return false;
+                case "Conversation":
+                    o = System.Enum.Parse(o.GetType(), "QuickConversation");
+                    return true;
+                case "ConverseWithLeader":
+                    SettlementTalks.Open((ContextMenuItem.GetValue(__instance) as GameMenuPartyItemVM)?.Party?.LeaderHero);
+                    return false;
+                case "TakeToParty":
+                    InformationManager.DisplayMessage(new InformationMessage("This is not available in co-op yet."));
                     return false;
                 case "JoinArmy":
                     InformationManager.DisplayMessage(new InformationMessage("Joining a lord's army is not available in co-op yet."));

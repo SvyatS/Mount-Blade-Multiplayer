@@ -106,7 +106,7 @@ namespace MbMultiplayer.Dev
             _lordBrought = true;
             MobileParty lord = MobileParty.All.Where(p => p != party && RemoteMeetings.CannotMeet(party, p) == null && p.IsLordParty)
                 .OrderBy(p => p.Position.DistanceSquared(party.Position))
-                .First(p => Conversations.CannotSay(hero, p, "mercenary_player_accepts_lord_answer") == null);
+                .First(p => Conversations.CannotSay(hero, p.LeaderHero, p, "mercenary_player_accepts_lord_answer") == null);
             lord.Position = NavigationHelper.FindReachablePointAroundPosition(party.Position, MobileParty.NavigationType.Default, 3f, 2f);
             lord.Ai.SetDoNotMakeNewDecisions(true);
             lord.SetMoveModeHold();

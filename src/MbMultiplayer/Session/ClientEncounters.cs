@@ -68,6 +68,11 @@ namespace MbMultiplayer.Session
             }
             if (TickMeeting()) return;
             Settlement current = MobileParty.MainParty?.CurrentSettlement;
+            if (current != null && Campaign.Current.ConversationManager.IsConversationInProgress)
+            {
+                EndIfNothingToSay();
+                return;
+            }
 
             if (current == null)
             {
@@ -75,6 +80,7 @@ namespace MbMultiplayer.Session
                 if (_shown != null) Close("the party is no longer in " + _shown.StringId);
                 return;
             }
+            if (_shown == current) SettlementTalks.Tick(current);
             if (current == _leaving || _shown == current) return;
             if (PlayerEncounter.Current != null || Campaign.Current.CurrentMenuContext != null) return;
             Open(current);
@@ -89,6 +95,7 @@ namespace MbMultiplayer.Session
                 PlayerEncounter.Start();
                 PlayerEncounter.Current.SetupFields(MobileParty.MainParty.Party, settlement.Party);
                 CreateLocationEncounter.Invoke(null, new object[] { settlement });
+                SettlementTalks.Refresh(settlement); // before the menu: its overlay lists the people
                 GameMenu.ActivateGameMenu(menu);
                 _shown = settlement;
                 ModLog.Info($"[Encounters] In {settlement.StringId} ({settlement.Name}): menu {menu}");

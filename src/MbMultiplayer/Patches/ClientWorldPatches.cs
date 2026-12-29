@@ -27,13 +27,15 @@ namespace MbMultiplayer.Patches
     {
         /// <summary>
         /// Menu options a client can use so far: leaving a town, castle or village; its market and
-        /// volunteers; waiting there; leaving the gate of a town or castle it may not enter.
+        /// volunteers; waiting there; leaving the gate of a town or castle it may not enter; a town's
+        /// tavern district and keep, for the people there (SettlementTalks).
         /// </summary>
         private static readonly HashSet<string> AllowedOptions = new HashSet<string>
         {
             "town_leave", "leave", "trade", "recruit_volunteers",
             "town_wait", "village_wait", "wait_leave",
             "town_outside_leave",
+            "town_backstreet", "town_backstreet_back", "town_keep", "town_castle_back", "town_keep_bribe_back", "settlement_go_back_to_center",
             ClientBattles.SendTroopsOption, ClientBattles.RetreatOption, ClientBattles.SurrenderOption,
         };
 
@@ -104,7 +106,8 @@ namespace MbMultiplayer.Patches
 
         /// <summary>
         /// Player lines a client can choose so far: trading with a caravan, asking for news, leaving
-        /// in peace (M2.5b2); introducing oneself to a lord, small talk, leaving (M2.6a). Others (robbing, quests...) are shown disabled.
+        /// in peace (M2.5b2); introducing oneself to a lord, small talk, leaving; hiring a wanderer; a
+        /// notable's support (M2.6a). Others (robbing, quests...) are shown disabled.
         /// </summary>
         private static readonly HashSet<string> AllowedLines = new HashSet<string>
         {
@@ -118,6 +121,13 @@ namespace MbMultiplayer.Patches
             "player_want_to_join_faction_as_mercenary_or_vassal", "player_is_offering_mercenary", "player_is_offering_join_cancel",
             "mercenary_player_accepts", "mercenary_player_rejects", "player_joined_2", "player_joined_3",
             "player_want_to_end_mercenary_service", "lord_ask_exit_service_confirm", "lord_ask_exit_service_confirm_no",
+            // Wanderers: their story, hiring them (the paying line is the host's).
+            "wanderer_meet_player_response1", "wanderer_meet_player_response2", "wanderer_meet_player_response1_2", "wanderer_meet_player_response2_2",
+            "lord_talk_ask_something_2_3", "main_option_faction_hire", "companion_hire_capacity_full",
+            "player_companion_hire_response_1", "player_companion_hire_response_2", "lord_in_main_party_meet_player_response",
+            // Notables lending their support (the agreeing lines are the host's).
+            "notable_support_request", "notable_support_player_decision_accept", "notable_support_player_decision_reject",
+            "notable_support_end", "notable_support_end_agreement", "notable_support_end_rejection",
         };
 
         private static void LineCondition(ConversationSentence __instance, ref bool __result)

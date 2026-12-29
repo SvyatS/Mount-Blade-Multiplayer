@@ -54,9 +54,10 @@ namespace MbMultiplayer.Core.Tests
         [Fact]
         public void Conversation_command_round_trips()
         {
-            var got = Copy(new ConversationCommand { Sequence = 4, PartyId = "lord_4_23_party_1", LineId = "lord_ask_exit_service_confirm" });
+            var got = Copy(new ConversationCommand { Sequence = 4, PartyId = "lord_4_23_party_1", HeroId = "lord_4_23", LineId = "lord_ask_exit_service_confirm" });
             Assert.Equal(4u, got.Sequence);
             Assert.Equal("lord_4_23_party_1", got.PartyId);
+            Assert.Equal("lord_4_23", got.HeroId);
             Assert.Equal("lord_ask_exit_service_confirm", got.LineId);
         }
 
