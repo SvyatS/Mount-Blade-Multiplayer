@@ -40,6 +40,7 @@ namespace MbMultiplayer.Core.Protocol
         PartyScreenCommand = 42,
         DevelopmentCommand = 43,
         ConversationCommand = 44,
+        PlayerNotice = 45,
 
         // Live battles (S6, M4)
         BattleBegin = 50,

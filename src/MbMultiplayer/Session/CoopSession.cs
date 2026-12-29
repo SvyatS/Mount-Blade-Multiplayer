@@ -292,6 +292,7 @@ namespace MbMultiplayer.Session
                     else if (result.For == MessageType.ConversationCommand) Conversations.OnResult(result);
                     else Trade.ClientInventory.OnResult(result);
                 }
+                else if (m is Core.Commands.PlayerNotice notice) PlayerNotices.Show(notice);
                 else if (m is Core.Commands.PartyMeeting meeting) ClientEncounters.OnMeeting(meeting);
                 else if (m is Core.Commands.CaptivityMessage captivity) ClientCaptivity.OnMessage(captivity);
                 else if (m is Core.Commands.EncounterOffer offer) ClientBattles.OnOffer(offer);

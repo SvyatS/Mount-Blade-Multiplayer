@@ -130,6 +130,7 @@ namespace MbMultiplayer.Dev
                     Checks.Check("companion in the party", _wanderer.CompanionOf == Clan.PlayerClan && _wanderer.PartyBelongedTo == party && party.MemberRoster.Contains(_wanderer.CharacterObject),
                                  $"{_wanderer.StringId}: companion of {_wanderer.CompanionOf?.StringId ?? "-"}, party {_wanderer.PartyBelongedTo?.StringId ?? "-"}");
                     Checks.Check("the wanderer was paid", hero.Gold < _gold, $"{_gold} -> {hero.Gold}");
+                    Checks.Check("the player was told", PlayerNotices.Shown >= 2 && PlayerNotices.LastQuick.Contains(_wanderer.FirstName.ToString()), $"{PlayerNotices.Shown} messages, \"{PlayerNotices.LastQuick}\"");
                     if (Talking) Campaign.Current.ConversationManager.EndConversation();
                     Next(t);
                     break;

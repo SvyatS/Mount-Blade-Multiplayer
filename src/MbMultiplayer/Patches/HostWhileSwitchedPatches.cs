@@ -12,7 +12,8 @@ namespace MbMultiplayer.Patches
     /// Host side: while the game runs as a remote player (PlayerContext), what it does for "the player"
     /// beyond the world — the camera, the map screen's army overlay, tracked map objects, messages and
     /// map notices — belongs to that player's screen, not the host's. It is dropped on the host (the
-    /// client derives its own screen from the replicated world); messages are logged.
+    /// client derives its own screen from the replicated world); messages go to that player
+    /// (PlayerNotices), map notices are only logged.
     /// </summary>
     [HarmonyPatch]
     internal static class HostWhileSwitchedPatches
@@ -58,11 +59,19 @@ namespace MbMultiplayer.Patches
 
         [HarmonyPrefix]
         [HarmonyPatch(typeof(InformationManager), nameof(InformationManager.DisplayMessage))]
-        private static bool Message(InformationMessage message) => Drop("message", message?.Information);
+        private static bool Message(InformationMessage message)
+        {
+            if (!Allowed && message != null) PlayerNotices.Send(PlayerContext.Current, message.Information, message.Color.ToUnsignedInteger(), quick: false);
+            return Drop("message", message?.Information);
+        }
 
         [HarmonyPrefix]
         [HarmonyPatch(typeof(MBInformationManager), nameof(MBInformationManager.AddQuickInformation))]
-        private static bool QuickInformation(TextObject message) => Drop("quick information", message?.ToString());
+        private static bool QuickInformation(TextObject message)
+        {
+            if (!Allowed) PlayerNotices.Send(PlayerContext.Current, message?.ToString(), 0xFFFFFFFF, quick: true);
+            return Drop("quick information", message?.ToString());
+        }
 
         [HarmonyPrefix]
         [HarmonyPatch(typeof(CampaignInformationManager), nameof(CampaignInformationManager.NewMapNoticeAdded))]

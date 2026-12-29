@@ -62,6 +62,16 @@ namespace MbMultiplayer.Core.Tests
         }
 
         [Fact]
+        public void Player_notice_round_trips_and_is_cut_when_too_long()
+        {
+            var got = Copy(new PlayerNotice { Quick = true, Color = 0xFF10A0F0, Text = "Вы заплатили 565." });
+            Assert.True(got.Quick);
+            Assert.Equal(0xFF10A0F0u, got.Color);
+            Assert.Equal("Вы заплатили 565.", got.Text);
+            Assert.Equal(PlayerNotice.MaxText, Copy(new PlayerNotice { Text = new string('x', PlayerNotice.MaxText + 1) }).Text.Length);
+        }
+
+        [Fact]
         public void Development_command_round_trips()
         {
             var hero = new HeroDevelopment { HeroId = "lord_mbmp_1" };
