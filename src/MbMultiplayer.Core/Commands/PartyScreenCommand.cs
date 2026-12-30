@@ -30,6 +30,9 @@ namespace MbMultiplayer.Core.Commands
 
         /// <summary>Selling prisoners to the ransom broker of a town.</summary>
         Ransom = 7,
+
+        /// <summary>Soldiers for a new party of a hero (the target) who rides with the player; valid without moves.</summary>
+        CreateParty = 8,
     }
 
     /// <summary>What a move in the party screen does; values are the wire format, not the game's.</summary>
@@ -132,7 +135,7 @@ namespace MbMultiplayer.Core.Commands
         public uint Sequence;
         public PartyScreenKind Kind;
 
-        /// <summary>StringId of the party or settlement on the other side; "" for <see cref="PartyScreenKind.Own"/>.</summary>
+        /// <summary>StringId of the party, settlement or hero on the other side; "" for <see cref="PartyScreenKind.Own"/>.</summary>
         public string TargetId = "";
         public List<PartyMove> Moves = new List<PartyMove>();
 
@@ -149,7 +152,7 @@ namespace MbMultiplayer.Core.Commands
         {
             Sequence = r.GetVarUInt();
             Kind = (PartyScreenKind)r.GetByte();
-            if (Kind > PartyScreenKind.Ransom) throw new ProtocolException($"unknown party screen {(byte)Kind}");
+            if (Kind > PartyScreenKind.CreateParty) throw new ProtocolException($"unknown party screen {(byte)Kind}");
             TargetId = r.GetString();
             uint count = r.GetVarUInt();
             if (count > MaxMoves) throw new ProtocolException($"{count} moves in one party command");

@@ -123,6 +123,15 @@ namespace MbMultiplayer.Commands
             reply(result);
         }
 
+        public static void OnClan(RemotePlayer player, ClanCommand command, Action<CommandResult> reply)
+        {
+            var touched = new List<object>();
+            CommandResult result = Screens.HostClan.Apply(player, command, touched);
+            ModLog.Info($"[Commands] {player.Name}: clan {command} -> {result}");
+            CoopSession.Touch(touched);
+            reply(result);
+        }
+
         public static void OnDevelopment(RemotePlayer player, DevelopmentCommand command, Action<CommandResult> reply)
         {
             var touched = new List<object>();

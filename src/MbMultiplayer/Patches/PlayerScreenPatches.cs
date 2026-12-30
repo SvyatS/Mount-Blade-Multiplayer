@@ -7,6 +7,7 @@ using MbMultiplayer.Session;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.CampaignBehaviors;
 using TaleWorlds.CampaignSystem.GameState;
 using TaleWorlds.CampaignSystem.Party;
@@ -144,6 +145,7 @@ namespace MbMultiplayer.Patches
                 [nameof(PartyScreenHelper.OpenScreenAsManagePrisoners)] = PartyScreenKind.ManagePrisoners,
                 [nameof(PartyScreenHelper.OpenScreenAsDonatePrisoners)] = PartyScreenKind.DonatePrisoners,
                 [nameof(PartyScreenHelper.OpenScreenAsRansom)] = PartyScreenKind.Ransom,
+                [nameof(PartyScreenHelper.OpenScreenAsCreateClanPartyForHero)] = PartyScreenKind.CreateParty,
             };
 
             private static IEnumerable<MethodBase> TargetMethods() =>
@@ -163,6 +165,11 @@ namespace MbMultiplayer.Patches
                         return false;
                     }
                     ClientPartyScreen.BeginOpening(kind, other?.StringId);
+                    return true;
+                }
+                if (kind == PartyScreenKind.CreateParty)
+                {
+                    ClientPartyScreen.BeginOpening(kind, (__args[0] as Hero)?.StringId);
                     return true;
                 }
                 if (settlement == null) return false;

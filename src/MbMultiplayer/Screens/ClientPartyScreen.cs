@@ -177,7 +177,7 @@ namespace MbMultiplayer.Screens
                 MBInformationManager.AddQuickInformation(GameTexts.FindText("str_inventory_popup_player_not_enough_gold"));
                 return false;
             }
-            bool changed = session.Moves.Count > 0 && PartyMoves.Fingerprint(logic) != session.Start;
+            bool changed = session.Kind == PartyScreenKind.CreateParty || session.Moves.Count > 0 && PartyMoves.Fingerprint(logic) != session.Start;
             Finish(logic, session);
             if (!changed)
             {

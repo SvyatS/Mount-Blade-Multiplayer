@@ -141,6 +141,9 @@ namespace MbMultiplayer.Session
                     case Core.Commands.DevelopmentCommand development:
                         Commands.HostCommands.OnDevelopment(p, development, reply => _server?.Send(p, reply));
                         break;
+                    case Core.Commands.ClanCommand clan:
+                        Commands.HostCommands.OnClan(p, clan, reply => _server?.Send(p, reply));
+                        break;
                     case Core.Commands.PartyMeeting meeting:
                         Commands.HostCommands.OnMeeting(p, meeting);
                         break;
@@ -289,6 +292,7 @@ namespace MbMultiplayer.Session
                     else if (result.For == MessageType.ArmyCommand) Armies.ClientArmy.OnResult(result);
                     else if (result.For == MessageType.PartyScreenCommand) Screens.ClientPartyScreen.OnResult(result);
                     else if (result.For == MessageType.DevelopmentCommand) Screens.ClientDevelopment.OnResult(result);
+                    else if (result.For == MessageType.ClanCommand) Screens.ClientClan.OnResult(result);
                     else if (result.For == MessageType.ConversationCommand) Conversations.OnResult(result);
                     else Trade.ClientInventory.OnResult(result);
                 }
@@ -484,6 +488,7 @@ namespace MbMultiplayer.Session
                 Armies.ClientArmy.Attach(command => client.Send(command, Delivery.ReliableOrdered));
                 Screens.ClientPartyScreen.Attach(command => client.Send(command, Delivery.ReliableOrdered));
                 Screens.ClientDevelopment.Attach(command => client.Send(command, Delivery.ReliableOrdered));
+                Screens.ClientClan.Attach(command => client.Send(command, Delivery.ReliableOrdered));
                 Conversations.Attach(command => client.Send(command, Delivery.ReliableOrdered));
                 ModLog.Show($"You are {Hero.MainHero.Name} of clan {Clan.PlayerClan.Name} (slot {_client.Slot}).");
             }
@@ -498,6 +503,7 @@ namespace MbMultiplayer.Session
                 ClientEncounters.Tick();
                 ClientBattles.ReportBusy();
                 Armies.ClientArmy.Tick();
+                Screens.ClientClan.Tick();
             }
         }
 
@@ -555,6 +561,7 @@ namespace MbMultiplayer.Session
             Armies.ClientArmy.Attach(null);
             Screens.ClientPartyScreen.Attach(null);
             Screens.ClientDevelopment.Attach(null);
+            Screens.ClientClan.Attach(null);
             Conversations.Attach(null);
             _heldState.Clear();
             if (Campaign.Current != null)

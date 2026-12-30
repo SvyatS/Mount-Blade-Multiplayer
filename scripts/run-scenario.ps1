@@ -13,7 +13,7 @@
   .\scripts\run-scenario.ps1 soak -BirthAndDeath
 #>
 param(
-    [Parameter(Mandatory)][ValidateSet('move', 'trade', 'army', 'behaviors', 'soak', 'battle', 'captive', 'hostile', 'screens', 'talks', 'garrison')][string]$Scenario,
+    [Parameter(Mandatory)][ValidateSet('move', 'trade', 'army', 'behaviors', 'soak', 'battle', 'captive', 'hostile', 'screens', 'talks', 'garrison', 'clan')][string]$Scenario,
     [string]$Save = 'mbmp-test-session',
     [string]$PlayerId = 'test-returning',
     [switch]$BirthAndDeath,
@@ -37,6 +37,7 @@ $definitions = @{
     screens   = @{ Name = 'Screens';   Limit = 420; Host = @{ MBMP_HOST_TIME = 'play'; MBMP_DEV_SCREENS = '1'; MBMP_PROTECT = '1' }; Client = @{ MBMP_CLIENT_SCREENS = '1' } }
     talks     = @{ Name = 'Talks';     Limit = 420; Host = @{ MBMP_HOST_TIME = 'play'; MBMP_DEV_TALKS = '1'; MBMP_PROTECT = '1' }; Client = @{ MBMP_CLIENT_TALKS = '1' } }
     garrison  = @{ Name = 'Garrison';  Limit = 480; Host = @{ MBMP_HOST_TIME = 'play'; MBMP_DEV_GARRISON = '1'; MBMP_PROTECT = '1' }; Client = @{ MBMP_CLIENT_GARRISON = '1' } }
+    clan      = @{ Name = 'Clan';      Limit = 540; Host = @{ MBMP_HOST_TIME = 'fast'; MBMP_DEV_CLAN = '1'; MBMP_PROTECT = '1' }; Client = @{ MBMP_CLIENT_CLAN = '1' } }
     # Spike S6: network battles of three sizes; the host's campaign keeps running meanwhile (HostClock).
     battle    = @{ Name = 'Battle';    Limit = 600; Host = @{ MBMP_S6 = '100,250,500' }; Client = @{ MBMP_S6 = '100,250,500' } }
 }

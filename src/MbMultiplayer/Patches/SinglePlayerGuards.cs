@@ -115,6 +115,13 @@ namespace MbMultiplayer.Patches
             Add(Behaviors + "HeroDailyXpCampaignBehavior", "IsEligibleForDailyXp", Mode.Skip, PlayerHero(0));
             Add(Behaviors + "AiBehaviors.AiPartyThinkBehavior", "OnClanChangedKingdom", Mode.AsPlayer, ClanOfPlayer(0));
 
+            // Party roles: a clan member who dies, is captured or gets another duty loses theirs; a new party's leader gets some.
+            Add(Behaviors + "PartyRolesCampaignBehavior", "OnHeroKilled", Mode.AsPlayer, HeroOfPlayerClan(0));
+            Add(Behaviors + "PartyRolesCampaignBehavior", "OnHeroPrisonerTaken", Mode.AsPlayer, HeroOfPlayerClan(1));
+            Add(Behaviors + "PartyRolesCampaignBehavior", "OnHeroGetsBusy", Mode.AsPlayer, HeroOfPlayerClan(0));
+            Add(Behaviors + "PartyRolesCampaignBehavior", "OnPartySpawned", Mode.AsPlayer, PartyOfPlayerClan(0));
+            Add(Behaviors + "TeleportationCampaignBehavior", "OnHeroComesOfAge", Mode.Skip, HeroOfPlayerClan(0));
+
             // 6. Marriage: the AI does not marry off a player's clan members.
             Add(Behaviors + "RomanceCampaignBehavior", "IsClanSuitableForNpcMarriage", Mode.Skip, ClanOfPlayer(0));
 

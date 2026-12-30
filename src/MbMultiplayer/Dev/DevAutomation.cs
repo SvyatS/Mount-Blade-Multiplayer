@@ -319,6 +319,7 @@ namespace MbMultiplayer.Dev
             DevScreensScenario.Tick();
             DevTalksScenario.Tick();
             DevGarrisonScenario.Tick();
+            DevClanScenario.Tick();
             if (_inGameActionsDone || TaleWorlds.CampaignSystem.Campaign.Current == null) return;
             try
             {

@@ -71,6 +71,20 @@ namespace MbMultiplayer.Core.Tests
         }
 
         [Fact]
+        public void Clan_command_round_trips_and_rejects_unknown_orders_and_long_names()
+        {
+            ClanCommand got = Copy(new ClanCommand { Sequence = 9, Order = ClanOrder.AssignRole, HeroId = "wanderer_1", TargetId = "player_party", Value = -3, Text = "Имя" });
+            Assert.Equal(9u, got.Sequence);
+            Assert.Equal(ClanOrder.AssignRole, got.Order);
+            Assert.Equal("wanderer_1", got.HeroId);
+            Assert.Equal("player_party", got.TargetId);
+            Assert.Equal(-3, got.Value);
+            Assert.Equal("Имя", got.Text);
+            Assert.Throws<ProtocolException>(() => Copy(new ClanCommand { Order = (ClanOrder)77 }));
+            Assert.Throws<ProtocolException>(() => Copy(new ClanCommand { Order = ClanOrder.RenameClan, Text = new string('x', ClanCommand.MaxText + 1) }));
+        }
+
+        [Fact]
         public void Conversation_command_round_trips()
         {
             var got = Copy(new ConversationCommand { Sequence = 4, PartyId = "lord_4_23_party_1", HeroId = "lord_4_23", LineId = "lord_ask_exit_service_confirm" });

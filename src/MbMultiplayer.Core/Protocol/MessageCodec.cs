@@ -45,6 +45,7 @@ namespace MbMultiplayer.Core.Protocol
             [MessageType.PlayerBusy] = () => new Commands.PlayerBusy(),
             [MessageType.PartyScreenCommand] = () => new Commands.PartyScreenCommand(),
             [MessageType.DevelopmentCommand] = () => new Commands.DevelopmentCommand(),
+            [MessageType.ClanCommand] = () => new Commands.ClanCommand(),
             [MessageType.ConversationCommand] = () => new Commands.ConversationCommand(),
             [MessageType.PlayerNotice] = () => new Commands.PlayerNotice(),
             [MessageType.RecruitCommand] = () => new Commands.RecruitCommand(),

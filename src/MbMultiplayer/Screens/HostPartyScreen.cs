@@ -7,6 +7,7 @@ using MbMultiplayer.Trade;
 using Helpers;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.GameState;
 using TaleWorlds.CampaignSystem.Party;
@@ -40,6 +41,12 @@ namespace MbMultiplayer.Screens
         private static readonly PartyPresentationDoneButtonConditionDelegate DonationPossible =
             GameApi.Delegate<PartyPresentationDoneButtonConditionDelegate>(GameApi.Method(typeof(PartyScreenHelper), "DonateDonePossibleDelegate"));
 
+        /// <summary>Creates the hero's party and moves the chosen soldiers there; the screen itself works on copies.</summary>
+        private static readonly PartyScreenClosedDelegate CreatePartyClosed =
+            GameApi.Delegate<PartyScreenClosedDelegate>(GameApi.Method(typeof(PartyScreenHelper), "OpenScreenAsCreateClanPartyForHeroPartyScreenClosed"));
+        private static readonly IsTroopTransferableDelegate CreatePartyTroops =
+            GameApi.Delegate<IsTroopTransferableDelegate>(GameApi.Method(typeof(PartyScreenHelper), "OpenScreenAsCreateClanPartyForHeroTroopTransferableDelegate"));
+
         private static PartyPresentationDoneButtonDelegate Handler(string name) =>
             GameApi.Delegate<PartyPresentationDoneButtonDelegate>(GameApi.Method(typeof(PartyScreenHelper), name));
 
@@ -49,6 +56,7 @@ namespace MbMultiplayer.Screens
             public PartyScreenKind Kind;
             public Settlement Settlement;
             public MobileParty Party;
+            public Hero Hero;
         }
 
         /// <summary>While replaying, "the open party screen" the game's handlers ask for.</summary>
@@ -65,7 +73,7 @@ namespace MbMultiplayer.Screens
             string error = party == null || party.LeaderHero != hero ? "the player leads no party"
                 : party.MapEvent != null ? "the party is in a battle"
                 : RemoteBattles.IsChoosing(party) ? "the party has met an enemy"
-                : command.Moves.Count == 0 ? "nothing to do"
+                : command.Moves.Count == 0 && command.Kind != PartyScreenKind.CreateParty ? "nothing to do"
                 : null;
             Target target = null;
             if (error == null) error = Find(hero, party, command, out target);
@@ -114,6 +122,10 @@ namespace MbMultiplayer.Screens
             {
                 case PartyScreenKind.Own:
                     return null;
+                case PartyScreenKind.CreateParty:
+                    target.Hero = hero.Clan.Heroes.Concat(hero.Clan.Companions).FirstOrDefault(h => h.StringId == command.TargetId);
+                    if (target.Hero?.PartyBelongedTo != party) return $"{command.TargetId} is not in the player's party";
+                    return HostClan.CannotLeadNewParty(hero, target.Hero);
                 case PartyScreenKind.DonateTroops:
                 case PartyScreenKind.ClanParty:
                     MobileParty other = MobileParty.All.Find(p => p.StringId == command.TargetId);
@@ -199,6 +211,11 @@ namespace MbMultiplayer.Screens
             party.MemberRoster.UpdateVersion(); // changing the order does not
             party.PrisonRoster.UpdateVersion();
             foreach (TroopRoster roster in new[] { logic.MemberRosters[0], logic.PrisonerRosters[0] }) roster.UpdateVersion();
+            if (target.Kind == PartyScreenKind.CreateParty)
+            {
+                CreatePartyClosed(null, logic.MemberRosters[0], logic.PrisonerRosters[0], party.Party, logic.MemberRosters[1], logic.PrisonerRosters[1], false);
+                target.Party = target.Hero.PartyBelongedTo;
+            }
             // A clan party left without anybody is disbanded (it has no leader: leaders cannot be moved).
             if (target.Kind == PartyScreenKind.ClanParty)
             {
@@ -283,6 +300,16 @@ namespace MbMultiplayer.Screens
                     data.RightPrisonerRoster = PartyMoves.Detached(data.RightPrisonerRoster);
                     data.DoNotApplyGoldTransactions = true;
                     break;
+                case PartyScreenKind.CreateParty:
+                    mode = PartyScreenHelper.PartyScreenMode.TroopsManage;
+                    nobody.AddToCounts(target.Hero.CharacterObject, 1);
+                    data = PartyScreenLogicInitializationData.CreateBasicInitDataWithMainParty(nobody, noPrisoners, yes, no, yes, CreatePartyTroops, mode,
+                        leftPartyMembersSizeLimit: Campaign.Current.Models.PartySizeLimitModel.GetAssumedPartySizeForLordParty(target.Hero, target.Hero.Clan.MapFaction, target.Hero.Clan),
+                        partyPresentationDoneButtonDelegate: ClanPartyDone, isDismissMode: true, transferHealthiesGetWoundedsFirst: true, isTroopUpgradesDisabled: true);
+                    data.RightMemberRoster = party.MemberRoster.CloneRosterData();
+                    data.RightPrisonerRoster = party.PrisonRoster.CloneRosterData();
+                    data.RightMemberRoster.AddToCounts(target.Hero.CharacterObject, -1);
+                    break;
                 default:
                     throw new ArgumentOutOfRangeException(nameof(target), target.Kind, "party screen");
             }
@@ -309,6 +336,7 @@ namespace MbMultiplayer.Screens
             touched.Add(party.PrisonRoster);
             touched.Add(party.ItemRoster);
             touched.Add(hero.Clan);
+            if (target.Hero != null) touched.Add(target.Hero);
             foreach (MobileParty other in new[] { target.Party, target.Settlement?.Town?.GarrisonParty })
             {
                 if (other == null) continue;
