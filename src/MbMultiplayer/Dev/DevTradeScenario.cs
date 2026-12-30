@@ -465,6 +465,8 @@ namespace MbMultiplayer.Dev
         }
 
         /// <summary>The host answered and its changes had time to arrive.</summary>
+        private static int _retries;
+
         private static bool Applied(double t)
         {
             CommandResult result = ClientInventory.LastResult;
@@ -478,6 +480,16 @@ namespace MbMultiplayer.Dev
                 return false;
             }
             if (t < _at + 3) return false;
+            if (!result.Applied && _step == 4 && result.Error.EndsWith(HostInventory.Gone) && _retries++ < 3)
+            {
+                // Somebody else was faster, as may happen to a player: look at the market again.
+                ModLog.Info("[Dev] Trade: sold out meanwhile, once more: " + result.Error);
+                Check("sold out: nothing exchanged", GoldIs(_gold) && Party.ItemRoster.GetItemNumber(_good) == _goods, $"{Hero.MainHero.Gold} vs {_gold}");
+                _seenResult = result;
+                _step = 1;
+                _at = t;
+                return false;
+            }
             if (!result.Applied)
             {
                 Fail("host applied", result.Error);

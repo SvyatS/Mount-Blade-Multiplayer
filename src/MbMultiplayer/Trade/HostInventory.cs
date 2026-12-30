@@ -8,6 +8,7 @@ using MbMultiplayer.Session;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.ComponentInterfaces;
 using TaleWorlds.CampaignSystem.Inventory;
@@ -45,6 +46,11 @@ namespace MbMultiplayer.Trade
 
         private static readonly Func<IMarketData> PlayerMarketData =
             GameApi.Delegate<Func<IMarketData>>(GameApi.Method(typeof(InventoryScreenHelper), "GetCurrentMarketDataForPlayer"));
+
+        private static readonly MethodInfo ItemIsThere = GameApi.Method(typeof(InventoryLogic), "DoesTransferItemExist");
+
+        /// <summary>Ends the refusal of an exchange whose goods somebody else has taken meanwhile.</summary>
+        public const string Gone = "no longer there; nothing was exchanged";
 
         private const int MaxAmount = 100000;
 
@@ -190,7 +196,17 @@ namespace MbMultiplayer.Trade
                 if (settlement != null) logic.SetInventoryListener(new SettlementListener(settlement));
                 else if (trader != null) logic.SetInventoryListener(new CaravanListener(trader));
 
-                logic.AddTransferCommands(transfers);
+                foreach (TransferCommand transfer in transfers)
+                {
+                    // The logic would skip it without a word: the world went on while the player's screen was open.
+                    if (!(bool)ItemIsThere.Invoke(logic, new object[] { transfer }))
+                    {
+                        logic.Reset(fromCancel: true);
+                        ItemRosterElement wanted = transfer.ElementToTransfer;
+                        return $"{transfer.Amount} × {wanted.EquipmentElement.GetModifiedItemName()} {Gone}";
+                    }
+                    logic.AddTransferCommand(transfer);
+                }
                 if (command.AcceptTraderOffer) logic.SetPlayerAcceptTraderOffer();
                 total = logic.TotalAmount;
 
